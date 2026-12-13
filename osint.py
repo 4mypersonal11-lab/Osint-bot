@@ -24,7 +24,7 @@ TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
 AADHAAR_FAMILY_API = os.getenv("AADHAAR_FAMILY_API", "https://addhartofam.fuckyoubitch.workers.dev/family")
 IFSC_API_URL = os.getenv("IFSC_API_URL", "https://authapisellhub.shop/api.php")
 IFSC_API_KEY = os.getenv("IFSC_API_KEY", "c8511bdd2cef1cc5507372a5a2afaabafd47265f841e5da95ea3540b9f07d8e6")
-DEFAULT_NUM_API = os.getenv("DEFAULT_NUM_API", "https://num-y28z.onrender.com/")
+DEFAULT_NUM_API = os.getenv("DEFAULT_NUM_API", "API_URL = "https://num-y28z.onrender.com/search"")
 DEFAULT_AADHAR_API = os.getenv("DEFAULT_AADHAR_API", "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q=")
 AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 
