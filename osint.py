@@ -21,10 +21,11 @@ UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 SRC_PRICE = int(os.getenv("SRC_PRICE", "1499"))
 TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
 TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
-AADHAAR_FAMILY_API = os.getenv("AADHAAR_FAMILY_API", "https://addhartofam.fuckyoubitch.workers.dev/family")
 IFSC_API_URL = os.getenv("IFSC_API_URL", "https://authapisellhub.shop/api.php")
 IFSC_API_KEY = os.getenv("IFSC_API_KEY", "c8511bdd2cef1cc5507372a5a2afaabafd47265f841e5da95ea3540b9f07d8e6")
-DEFAULT_NUM_API = os.getenv("DEFAULT_NUM_API", "https://num-y28z.onrender.com/")
+
+# Yahan maine tumhara Render wala API set kiya hai
+DEFAULT_NUM_API = os.getenv("DEFAULT_NUM_API", "https://num-y28z.onrender.com/search?q=")
 DEFAULT_AADHAR_API = os.getenv("DEFAULT_AADHAR_API", "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q=")
 AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 
@@ -70,6 +71,11 @@ def get_setting(key):
     c.execute("SELECT value FROM settings WHERE key=?", (key,))
     val = c.fetchone(); conn.close()
     return val[0] if val else ""
+
+def set_setting(key, value):
+    conn = sqlite3.connect('users.db'); c = conn.cursor()
+    c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+    conn.commit(); conn.close()
 
 def get_user(user_id):
     conn = sqlite3.connect('users.db'); c = conn.cursor()
@@ -137,8 +143,13 @@ async def auto_delete_message(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int, mess
 def fetch_num(api_url, query):
     try:
         r = requests.get(f"{api_url}{query}", timeout=60).json()
-        return r if r.get("success") and r.get("count", 0) > 0 else None
-    except: return None
+        # Render API check (tumhare API ka structure thoda alag hai)
+        if "results" in r and len(r["results"]) > 0:
+            return r
+        return None
+    except Exception as e:
+        print(f"Num API Error: {e}")
+        return None
 
 def fetch_tg(tg_id):
     try:
@@ -164,9 +175,9 @@ def get_admin_keyboard():
     kb = [
         [KeyboardButton("🟡 📣 BROADCAST"), KeyboardButton("🔵 📊 STATS")],
         [KeyboardButton("🟢 💎 ADD POINTS"), KeyboardButton("🔴 ❌ REMOVE POINTS")],
-        [KeyboardButton("♾️ UNLIMITED CREDITS")],
+        [KeyboardButton("⚙️ CHANGE API")], # <--- NAYA BUTTON
+        [KeyboardButton("♾️ UNLIMITED CREDITS"), KeyboardButton("🟣 📊 RECORDS")],
         [KeyboardButton("🔴 🚫 BAN USER"), KeyboardButton("🟢 ✅ UNBAN USER")],
-        [KeyboardButton("🟣 📊 RECORDS"), KeyboardButton("🔵 ⚙️ API STATUS")],
         [KeyboardButton("🏠 MAIN MENU")]
     ]
     return ReplyKeyboardMarkup(kb, resize_keyboard=True)
@@ -205,6 +216,14 @@ async def admin_command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     else: await update.message.reply_text("⚙️ **Admin Control Panel**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
 
 # --- ADMIN ACTIONS ---
+async def admin_change_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id): return
+    kb = [
+        [InlineKeyboardButton("🟢 Number API", callback_data="api_num")],
+        [InlineKeyboardButton("🔵 Aadhar API", callback_data="api_aadhar")]
+    ]
+    await update.message.reply_text("⚙️ **CHANGE API SETTINGS**\n\nSelect which API you want to update:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+
 async def admin_add_credits_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     await update.message.reply_text("💎 **Add Credits**\n\nFormat: `USER_ID AMOUNT`\nExample: `12345678 50`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
@@ -285,6 +304,19 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if is_banned(user_id): return
 
+    # Check if admin is typing a new API URL
+    if is_admin(user_id) and ctx.user_data.get('awaiting_api_url'):
+        api_type = ctx.user_data['awaiting_api_url']
+        new_url = text.strip()
+        
+        if new_url.startswith("http"):
+            set_setting(api_type, new_url)
+            ctx.user_data['awaiting_api_url'] = None
+            await update.message.reply_text(f"✅ **API Updated Successfully!**\n\n`{api_type}` is now set to:\n`{new_url}`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
+        else:
+            await update.message.reply_text("❌ **Invalid URL!**\nPlease send a valid link starting with `http://` or `https://`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
+        return
+
     if is_admin(user_id) and ctx.user_data.get('awaiting_broadcast'):
         ctx.user_data['awaiting_broadcast'] = False
         return await process_broadcast(update, ctx)
@@ -350,6 +382,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return await update.message.reply_text("♾️ **Unlimited Credits Added!**", reply_markup=get_admin_keyboard())
         elif text == "🟣 📊 RECORDS": return await admin_records(update, ctx)
         elif text == "🔵 📊 STATS": return await admin_stats(update, ctx)
+        elif text == "⚙️ CHANGE API": return await admin_change_api(update, ctx)
         elif text == "🔵 ⚙️ API STATUS": return await admin_api_status(update, ctx)
         elif text == "🟢 💎 ADD POINTS": return await admin_add_credits_start(update, ctx)
         elif text == "🔴 ❌ REMOVE POINTS": return await admin_remove_credits_start(update, ctx)
@@ -372,10 +405,12 @@ async def do_search_num(update, ctx, num):
     deduct_credit(user_id); log_search(user_id, "NUMBER", num) 
     res = fetch_num(get_setting('num_api'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    
     out = f"🕵️‍♂️ **DATA FOUND**\n**Number:** `{num}`\n\n"
     for i, r in enumerate(res['results'][:3], 1):
         out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name')}\n▪️ **Father:** {r.get('fathersName')}\n▪️ **Aadhar:** {r.get('aadharNumber')}\n▪️ **Address:** {r.get('address')}\n\n"
     out += f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
+    
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
@@ -444,6 +479,14 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         for h in history: text += f"🔹 **{h[0]}:** `{h[1]}`\n   📅 _{h[2]}_\n\n"
         await query.message.edit_text(text, parse_mode="Markdown")
 
+    # --- API CHANGE CALLBACKS ---
+    elif data.startswith("api_"):
+        api_type = data.split("_")[1] # 'num' or 'aadhar'
+        db_key = "num_api" if api_type == "num" else "aadhar_api"
+        
+        ctx.user_data['awaiting_api_url'] = db_key
+        await query.message.reply_text(f"🔗 **Please send the new API URL for {api_type.upper()}:**\n\nExample format: `https://api.example.com/search?q=`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
+
     # --- ADMIN APPROVAL ---
     elif data.startswith("approve_"):
         _, uid, cr = data.split("_")
@@ -485,7 +528,6 @@ async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # --- DESCRIPTION CLEANER (ANTI-SPAM) ---
 async def force_set_description(application: Application):
     try:
-        # Jaisi hi bot start hogi, ye purana spam link hata kar aapka group link laga dega
         description_text = f"🔥 Welcome to Premium OSINT Bot!\n\nJoin our Support Group for help:\n{YOUR_GROUP_LINK}"
         await application.bot.set_my_description(description=description_text)
         await application.bot.set_my_short_description(short_description="Premium OSINT Bot")
@@ -495,7 +537,6 @@ async def force_set_description(application: Application):
 
 # --- APP SETUP ---
 def main():
-    # Yahan humne .post_init(force_set_description) add kar diya hai
     app = Application.builder().token(BOT_TOKEN).post_init(force_set_description).build()
     
     app.add_handler(CommandHandler("start", start))
@@ -509,6 +550,7 @@ def main():
     app.add_handler(MessageHandler(filters.Regex("^🟡 📣 BROADCAST$"), admin_broadcast_start))
     app.add_handler(MessageHandler(filters.Regex("^🔵 📊 STATS$"), admin_stats))
     app.add_handler(MessageHandler(filters.Regex("^🟣 📊 RECORDS$"), admin_records))
+    app.add_handler(MessageHandler(filters.Regex("^⚙️ CHANGE API$"), admin_change_api))
     app.add_handler(MessageHandler(filters.Regex("^🔵 ⚙️ API STATUS$"), admin_api_status))
     
     app.add_handler(MessageHandler(filters.PHOTO, handle_screenshot))
