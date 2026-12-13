@@ -7,7 +7,7 @@ import re
 import os
 import qrcode
 from io import BytesIO
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton, BotCommand, MenuButtonCommands
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 # --- READING FROM RAILWAY VARIABLES ---
@@ -18,16 +18,15 @@ CHANNEL_1 = os.getenv("CHANNEL_1", "@biggest_4_public")
 CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
-SRC_PRICE = int(os.getenv("SRC_PRICE", "1499"))
 TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
 TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
 
-# Render API URL (Fixed)
 DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
 DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
 AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 
 YOUR_GROUP_LINK = "https://t.me/+KOjknYWGPvtkOWQx"
+OWNER_TG_LINK = f"https://t.me/{OWNER_USERNAME.replace('@', '')}"
 
 PLANS = {
     "10": {"credits": 10, "price": 30},
@@ -53,11 +52,11 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS banned_users (user_id INTEGER PRIMARY KEY)''')
     c.execute('''CREATE TABLE IF NOT EXISTS search_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, search_type TEXT, search_query TEXT, search_date TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS src_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, created_at TEXT)''')
     conn.commit()
     c.execute("INSERT OR IGNORE INTO admins (user_id) VALUES (?)", (SUPER_ADMIN_ID,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('num_api', ?)", (DEFAULT_NUM_API,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('aadhar_api', ?)", (DEFAULT_AADHAR_API,))
-    # Unlimited Credits for testing (Set to 9999999)
     c.execute("UPDATE users SET credits = 9999999") 
     conn.commit(); conn.close()
 init_db()
@@ -83,7 +82,6 @@ def add_user(user_id, refer_by=0):
     date = datetime.datetime.now().strftime("%Y-%m-%d")
     c.execute("SELECT user_id FROM users WHERE user_id=?", (user_id,))
     if not c.fetchone():
-        # New users get 9999999 credits (testing)
         c.execute("INSERT INTO users (user_id, credits, join_date, refer_by, join_bonus_claimed) VALUES (?, ?, ?, ?, 1)", (user_id, 9999999, date, refer_by))
         conn.commit()
         if refer_by != 0:
@@ -139,7 +137,6 @@ async def auto_delete_message(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int, mess
 def fetch_num(api_url, query):
     try:
         r = requests.get(f"{api_url}{query}", timeout=60).json()
-        # New check to handle your Render API response
         if r.get("count", 0) > 0 and "results" in r:
             return r
         return None
@@ -158,7 +155,8 @@ def get_main_keyboard(user_id):
         [KeyboardButton("🟢 📱 NUMBER INFO"), KeyboardButton("🔵 🆔 AADHAAR INFO")],
         [KeyboardButton("🟣 ✈️ TG TO NUMBER"), KeyboardButton("🟠 👨‍👩‍👧‍👦 FAMILY INFO")],
         [KeyboardButton("🟡 💰 BALANCE"), KeyboardButton("🟢 🛒 BUY CREDITS")],
-        [KeyboardButton("💻 ʙᴜʏ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ"), KeyboardButton("🔵 🔗 REFERRAL")]
+        [KeyboardButton("💻 ʙᴜʏ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ"), KeyboardButton("🔌 ʙᴜʏ ᴀᴘɪ")],
+        [KeyboardButton("🔵 🔗 REFERRAL")]
     ]
     if is_admin(user_id): kb.append([KeyboardButton("👑 ADMIN PANEL")])
     return ReplyKeyboardMarkup(kb, resize_keyboard=True)
@@ -203,10 +201,14 @@ async def verify_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await query.message.delete(); await start(update, ctx)
     else: await query.answer("❌ Bhai pehle dono channel join kar, fir verify kar!", show_alert=True)
 
+# --- NAYA ADMIN COMMAND (Jo start ke bagal me aayega) ---
+async def admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    kb = [[InlineKeyboardButton("🟢 💬 Contact Admin", url=OWNER_TG_LINK)]]
+    await update.message.reply_text("👑 **CONTACT ADMIN** 👑\n\nClick below to message the owner directly.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+
 async def admin_command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
-        kb = [[InlineKeyboardButton("🟢 💬 Message Owner", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}")]]
-        await update.message.reply_text("👑 *CONTACT ADMIN* 👑\n\nClick below to message the owner.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        return await admin(update, ctx) # Agar admin nahi hai, toh direct owner ka link dega
     else: await update.message.reply_text("⚙️ **Admin Control Panel**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
 
 async def admin_change_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -334,16 +336,26 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb = [
             [InlineKeyboardButton("💎 10 CR - ₹30", callback_data="buy_10"), InlineKeyboardButton("💎 25 CR - ₹70", callback_data="buy_25")],
             [InlineKeyboardButton("💎 50 CR - ₹130", callback_data="buy_50"), InlineKeyboardButton("💎 100 CR - ₹250", callback_data="buy_100")],
-            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}?text=I%20want%20custom%20credits")]
+            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=OWNER_TG_LINK)]
         ]
         return await update.message.reply_text("🛒 **BUY CREDITS**\n\nSelect a plan below:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
     if text == "💻 ʙᴜʏ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ":
         conn = sqlite3.connect('users.db')
-        conn.execute("INSERT INTO src_requests (user_id, created_at) VALUES (?, ?)", (user_id, datetime.datetime.now().isoformat()))
-        conn.commit(); conn.close()
-        kb = [[InlineKeyboardButton("💬 Message Owner", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}")]]
-        return await update.message.reply_text(f"💻 **BUY SOURCE CODE** 💻\n\nPrice: ₹{SRC_PRICE}\n\n👇 Click below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        try:
+            conn.execute("INSERT INTO src_requests (user_id, created_at) VALUES (?, ?)", (user_id, datetime.datetime.now().isoformat()))
+            conn.commit()
+        except Exception as e:
+            print(f"DB Error: {e}")
+        finally:
+            conn.close()
+        
+        kb = [[InlineKeyboardButton("💬 Message Owner", url=OWNER_TG_LINK)]]
+        return await update.message.reply_text("💻 **BUY SOURCE CODE** 💻\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+
+    if text == "🔌 ʙᴜʏ ᴀᴘɪ":
+        kb = [[InlineKeyboardButton("💬 Message Owner", url=OWNER_TG_LINK)]]
+        return await update.message.reply_text("🔌 **BUY API** 🔌\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
     if text == "🔵 🔗 REFERRAL":
         bot_info = await ctx.bot.get_me()
@@ -377,8 +389,6 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif text == "🟢 ✅ UNBAN USER": return await admin_unban_start(update, ctx)
         elif text == "🟡 📣 BROADCAST": return await admin_broadcast_start(update, ctx)
 
-    # --- EXECUTION LOGIC ---
-    # Clean the text: remove spaces, dashes, and +91 prefix
     clean_text = text.replace(" ", "").replace("-", "").strip()
     if clean_text.startswith("+91"): clean_text = clean_text[3:]
     elif clean_text.startswith("91") and len(clean_text) == 12: clean_text = clean_text[2:]
@@ -444,7 +454,7 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb = [
             [InlineKeyboardButton("💎 10 CR - ₹30", callback_data="buy_10"), InlineKeyboardButton("💎 25 CR - ₹70", callback_data="buy_25")],
             [InlineKeyboardButton("💎 50 CR - ₹130", callback_data="buy_50"), InlineKeyboardButton("💎 100 CR - ₹250", callback_data="buy_100")],
-            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}?text=I%20want%20custom%20credits")]
+            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=OWNER_TG_LINK)]
         ]
         await query.message.edit_text("🛒 **BUY CREDITS**\n\nSelect a plan below:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     elif data.startswith("buy_"):
@@ -454,7 +464,7 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             qr = qrcode.make(upi_url)
             bio = BytesIO(); qr.save(bio, 'PNG'); bio.seek(0)
             
-            kb = [[InlineKeyboardButton("📸 Upload Screenshot", callback_data=f"ss_{plan['credits']}_{plan['price']}")], [InlineKeyboardButton("👑 Contact Owner", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}?text=I%20paid%20for%20{plan['credits']}%20credits")]]
+            kb = [[InlineKeyboardButton("📸 Upload Screenshot", callback_data=f"ss_{plan['credits']}_{plan['price']}")], [InlineKeyboardButton("👑 Contact Owner", url=f"{OWNER_TG_LINK}?text=I%20paid%20for%20{plan['credits']}%20credits")]]
             await query.message.reply_photo(photo=bio, caption=f"💰 **PAYMENT** 💰\n\n💎 **Plan:** {plan['credits']} Credits\n💵 **Amount:** ₹{plan['price']}\n\n👇 Scan QR & Pay, then upload screenshot.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     
     elif data.startswith("ss_"):
@@ -487,7 +497,7 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         
     elif data.startswith("reject_"):
         _, uid = data.split("_")
-        kb = [[InlineKeyboardButton("👑 Contact Owner", url=f"https://t.me/{OWNER_USERNAME.replace('@', '')}")]]
+        kb = [[InlineKeyboardButton("👑 Contact Owner", url=OWNER_TG_LINK)]]
         try: await ctx.bot.send_message(int(uid), "❌ **Rejected by Owner.**\n\nContact owner for help.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
         except: pass
         await query.edit_message_caption(caption=f"❌ **REJECTED**\nUser: `{uid}`", reply_markup=None, parse_mode="Markdown")
@@ -514,7 +524,9 @@ async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.message.reply_text(f"❌ Error sending to admin: {e}", parse_mode="Markdown")
 
-async def force_set_description(application: Application):
+# --- FORCE MENU BUTTONS (Start & Admin) ---
+async def post_init(application: Application):
+    # Set bot description
     try:
         description_text = f"🔥 Welcome to Premium OSINT Bot!\n\nJoin our Support Group for help:\n{YOUR_GROUP_LINK}"
         await application.bot.set_my_description(description=description_text)
@@ -522,11 +534,27 @@ async def force_set_description(application: Application):
     except Exception as e:
         print(f"Description update error: {e}")
 
+    # Set commands (/start and /admin) in the blue menu button
+    commands = [
+        BotCommand("start", "🚀 Start the bot"),
+        BotCommand("admin", "👑 Contact Admin")
+    ]
+    try:
+        await application.bot.set_my_commands(commands)
+        # Optional: Set the menu button to show commands directly
+        await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+        print("[*] Menu buttons (Start & Admin) set successfully!")
+    except Exception as e:
+        print(f"Failed to set commands: {e}")
+
 def main():
-    app = Application.builder().token(BOT_TOKEN).post_init(force_set_description).build()
+    # Changed post_init to the new function
+    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("admin", admin_command))
+    app.add_handler(CommandHandler("admin", admin)) # /admin calls the admin contact function
+    app.add_handler(CommandHandler("adminpanel", admin_command)) # /adminpanel for actual panel
+    
     app.add_handler(CallbackQueryHandler(button_handler))
     
     app.add_handler(MessageHandler(filters.Regex("^🟢 💎 ADD POINTS$"), admin_add_credits_start))
