@@ -21,18 +21,14 @@ UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 SRC_PRICE = int(os.getenv("SRC_PRICE", "1499"))
 TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
 TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
-IFSC_API_URL = os.getenv("IFSC_API_URL", "https://authapisellhub.shop/api.php")
-IFSC_API_KEY = os.getenv("IFSC_API_KEY", "c8511bdd2cef1cc5507372a5a2afaabafd47265f841e5da95ea3540b9f07d8e6")
 
-# Yahan maine tumhara Render wala API set kiya hai
-DEFAULT_NUM_API = os.getenv("DEFAULT_NUM_API", "https://num-y28z.onrender.com/search?q=")
-DEFAULT_AADHAR_API = os.getenv("DEFAULT_AADHAR_API", "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q=")
+# Render API URL (Fixed)
+DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
+DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
 AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 
-# --- TERA ASLI GROUP LINK YAHAN DAAL ---
 YOUR_GROUP_LINK = "https://t.me/+KOjknYWGPvtkOWQx"
 
-# --- PLANS ---
 PLANS = {
     "10": {"credits": 10, "price": 30},
     "25": {"credits": 25, "price": 70},
@@ -40,7 +36,6 @@ PLANS = {
     "100": {"credits": 100, "price": 250},
 }
 
-# --- TEXT FORMATTING ---
 SMALL_CAPS_MAP = {
     'a': 'ᴀ', 'b': 'ʙ', 'c': 'ᴄ', 'd': 'ᴅ', 'e': 'ᴇ', 'f': 'ꜰ', 'g': 'ɢ', 'h': 'ʜ', 'i': 'ɪ', 'j': 'ᴊ', 'k': 'ᴋ', 'l': 'ʟ', 'm': 'ᴍ', 'n': 'ɴ',
     'o': 'ᴏ', 'p': 'ᴘ', 'q': 'ǫ', 'r': 'ʀ', 's': 's', 't': 'ᴛ', 'u': 'ᴜ', 'v': 'ᴠ', 'w': 'ᴡ', 'x': 'x', 'y': 'ʏ', 'z': 'ᴢ',
@@ -50,7 +45,6 @@ SMALL_CAPS_MAP = {
 def scp(text): return ''.join(SMALL_CAPS_MAP.get(ch, ch) for ch in str(text))
 LINE = "━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-# --- DATABASE ---
 def init_db():
     conn = sqlite3.connect('users.db')
     c = conn.cursor()
@@ -63,6 +57,8 @@ def init_db():
     c.execute("INSERT OR IGNORE INTO admins (user_id) VALUES (?)", (SUPER_ADMIN_ID,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('num_api', ?)", (DEFAULT_NUM_API,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('aadhar_api', ?)", (DEFAULT_AADHAR_API,))
+    # Unlimited Credits for testing (Set to 9999999)
+    c.execute("UPDATE users SET credits = 9999999") 
     conn.commit(); conn.close()
 init_db()
 
@@ -87,7 +83,8 @@ def add_user(user_id, refer_by=0):
     date = datetime.datetime.now().strftime("%Y-%m-%d")
     c.execute("SELECT user_id FROM users WHERE user_id=?", (user_id,))
     if not c.fetchone():
-        c.execute("INSERT INTO users (user_id, credits, join_date, refer_by, join_bonus_claimed) VALUES (?, ?, ?, ?, 1)", (user_id, 2, date, refer_by))
+        # New users get 9999999 credits (testing)
+        c.execute("INSERT INTO users (user_id, credits, join_date, refer_by, join_bonus_claimed) VALUES (?, ?, ?, ?, 1)", (user_id, 9999999, date, refer_by))
         conn.commit()
         if refer_by != 0:
             c.execute("SELECT has_referred FROM users WHERE user_id=?", (refer_by,))
@@ -139,12 +136,11 @@ async def auto_delete_message(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int, mess
     try: await ctx.bot.delete_message(chat_id=chat_id, message_id=message_id)
     except: pass
 
-# --- API FETCHERS ---
 def fetch_num(api_url, query):
     try:
         r = requests.get(f"{api_url}{query}", timeout=60).json()
-        # Render API check (tumhare API ka structure thoda alag hai)
-        if "results" in r and len(r["results"]) > 0:
+        # New check to handle your Render API response
+        if r.get("count", 0) > 0 and "results" in r:
             return r
         return None
     except Exception as e:
@@ -157,7 +153,6 @@ def fetch_tg(tg_id):
         return r if r.get("status") == True else None
     except: return None
 
-# --- KEYBOARDS ---
 def get_main_keyboard(user_id):
     kb = [
         [KeyboardButton("🟢 📱 NUMBER INFO"), KeyboardButton("🔵 🆔 AADHAAR INFO")],
@@ -175,7 +170,7 @@ def get_admin_keyboard():
     kb = [
         [KeyboardButton("🟡 📣 BROADCAST"), KeyboardButton("🔵 📊 STATS")],
         [KeyboardButton("🟢 💎 ADD POINTS"), KeyboardButton("🔴 ❌ REMOVE POINTS")],
-        [KeyboardButton("⚙️ CHANGE API")], # <--- NAYA BUTTON
+        [KeyboardButton("⚙️ CHANGE API")],
         [KeyboardButton("♾️ UNLIMITED CREDITS"), KeyboardButton("🟣 📊 RECORDS")],
         [KeyboardButton("🔴 🚫 BAN USER"), KeyboardButton("🟢 ✅ UNBAN USER")],
         [KeyboardButton("🏠 MAIN MENU")]
@@ -188,7 +183,6 @@ async def send_no_credit_msg(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if update.callback_query: await update.callback_query.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     else: await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
-# --- COMMANDS ---
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if is_banned(user_id): return await update.message.reply_text("🚫 **You are banned.**", parse_mode="Markdown")
@@ -215,7 +209,6 @@ async def admin_command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("👑 *CONTACT ADMIN* 👑\n\nClick below to message the owner.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     else: await update.message.reply_text("⚙️ **Admin Control Panel**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
 
-# --- ADMIN ACTIONS ---
 async def admin_change_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     kb = [
@@ -277,7 +270,6 @@ async def admin_api_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     except: pass
     await msg.edit_text(f"⚙️ *API STATUS* ⚙️\n\n📱 *Number API:* {num_status}\n🆔 *Aadhar API:* {aadhar_status}", parse_mode="Markdown")
 
-# --- BROADCAST LOGIC ---
 async def process_broadcast(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     msg = update.message
@@ -298,13 +290,11 @@ async def process_broadcast(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             
     await status.edit_text(f"✅ **Broadcast Complete!**\n\nSent: {success}\nFailed: {failed}", parse_mode="Markdown")
 
-# --- HANDLE TEXT ---
 async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
     if is_banned(user_id): return
 
-    # Check if admin is typing a new API URL
     if is_admin(user_id) and ctx.user_data.get('awaiting_api_url'):
         api_type = ctx.user_data['awaiting_api_url']
         new_url = text.strip()
@@ -340,7 +330,6 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         user = get_user(user_id)
         return await update.message.reply_text(f"💎 **Balance:** {user[0]} Credits\n🔍 **Searches:** {user[1]}", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
 
-    # --- BUY CREDITS ---
     if text == "🟢 🛒 BUY CREDITS":
         kb = [
             [InlineKeyboardButton("💎 10 CR - ₹30", callback_data="buy_10"), InlineKeyboardButton("💎 25 CR - ₹70", callback_data="buy_25")],
@@ -362,19 +351,17 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if user[5] == 1: return await update.message.reply_text("⚠️ **Aap ek hi ID ko refer kar sakte hain.**", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
         else: return await update.message.reply_text(f"🔗 **Your Referral Link:**\n`https://t.me/{bot_info.username}?start={user_id}`\n\nShare and get 2 credits per join!", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
 
-    # --- PROMPTS ---
     if text in ["🟢 📱 NUMBER INFO", "🔵 🆔 AADHAAR INFO", "🟣 ✈️ TG TO NUMBER", "🟠 👨‍👩‍👧‍👦 FAMILY INFO"]:
         if not await is_user_joined(update, ctx): return
         if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
         msg = {
-            "🟢 📱 NUMBER INFO": "📱 **Send 10-digit Mobile Number:**\nExample: `9999911111`",
+            "🟢 📱 NUMBER INFO": "📱 **Send 10-digit Mobile Number:**\nExample: `9999911111` or `+919999911111`",
             "🔵 🆔 AADHAAR INFO": "🆔 **Send 12-digit Aadhaar:**\nExample: `123456789012`",
             "🟣 ✈️ TG TO NUMBER": "✈️ **Send Telegram ID:**\nExample: `8518042438`",
             "🟠 👨‍👩‍👧‍👦 FAMILY INFO": "👨‍👩‍👧‍👦 **Send 12-digit Aadhaar:**\nExample: `123456789012`"
         }[text]
         return await update.message.reply_text(msg, reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
-    # --- ADMIN BUTTONS ---
     if is_admin(user_id):
         if text == "👑 ADMIN PANEL": return await admin_command(update, ctx)
         elif text == "♾️ UNLIMITED CREDITS":
@@ -391,24 +378,27 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif text == "🟡 📣 BROADCAST": return await admin_broadcast_start(update, ctx)
 
     # --- EXECUTION LOGIC ---
+    # Clean the text: remove spaces, dashes, and +91 prefix
     clean_text = text.replace(" ", "").replace("-", "").strip()
+    if clean_text.startswith("+91"): clean_text = clean_text[3:]
+    elif clean_text.startswith("91") and len(clean_text) == 12: clean_text = clean_text[2:]
     
     if clean_text.isdigit() and len(clean_text) == 10: await do_search_num(update, ctx, clean_text)
     elif clean_text.isdigit() and len(clean_text) == 12: await do_search_aadhar(update, ctx, clean_text)
     elif clean_text.isdigit() and len(clean_text) < 15: await do_search_tg(update, ctx, clean_text)
 
-# --- SEARCH EXECUTORS ---
 async def do_search_num(update, ctx, num):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🔍 **Searching Number** `{num}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "NUMBER", num) 
+    
     res = fetch_num(get_setting('num_api'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
     
     out = f"🕵️‍♂️ **DATA FOUND**\n**Number:** `{num}`\n\n"
     for i, r in enumerate(res['results'][:3], 1):
-        out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name')}\n▪️ **Father:** {r.get('fathersName')}\n▪️ **Aadhar:** {r.get('aadharNumber')}\n▪️ **Address:** {r.get('address')}\n\n"
+        out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name', 'N/A')}\n▪️ **Father:** {r.get('fathersName', 'N/A')}\n▪️ **Aadhar:** {r.get('aadharNumber', 'N/A')}\n▪️ **Address:** {r.get('address', 'N/A')}\n\n"
     out += f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     
     await msg.edit_text(out, parse_mode="Markdown")
@@ -419,11 +409,13 @@ async def do_search_aadhar(update, ctx, num):
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🔍 **Searching Aadhar** `{num}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "AADHAR", num)
+    
     res = fetch_num(get_setting('aadhar_api'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    
     out = f"🕵️‍♂️ **AADHAR FOUND**\n\n"
     for i, r in enumerate(res['results'][:3], 1):
-        out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name')}\n▪️ **Mobile:** {r.get('phoneNumber')}\n▪️ **Address:** {r.get('address')}\n\n"
+        out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name', 'N/A')}\n▪️ **Mobile:** {r.get('phoneNumber', 'N/A')}\n▪️ **Address:** {r.get('address', 'N/A')}\n\n"
     out += f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
@@ -433,15 +425,16 @@ async def do_search_tg(update, ctx, tid):
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"✈️ **Searching TG ID** `{tid}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "TELEGRAM_ID", tid)
+    
     res = fetch_tg(tid)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    
     out = f"✈️ **TG DATA FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
     for p in res.get("phone", [])[:5]: out += f"📱 `{p.get('country_code')}{p.get('number')}` ({p.get('country')})\n"
     out += f"\n💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
-# --- BUTTON CALLBACKS ---
 async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query; await query.answer()
     data = query.data; user_id = update.effective_user.id
@@ -479,15 +472,12 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         for h in history: text += f"🔹 **{h[0]}:** `{h[1]}`\n   📅 _{h[2]}_\n\n"
         await query.message.edit_text(text, parse_mode="Markdown")
 
-    # --- API CHANGE CALLBACKS ---
     elif data.startswith("api_"):
-        api_type = data.split("_")[1] # 'num' or 'aadhar'
+        api_type = data.split("_")[1]
         db_key = "num_api" if api_type == "num" else "aadhar_api"
-        
         ctx.user_data['awaiting_api_url'] = db_key
         await query.message.reply_text(f"🔗 **Please send the new API URL for {api_type.upper()}:**\n\nExample format: `https://api.example.com/search?q=`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
-    # --- ADMIN APPROVAL ---
     elif data.startswith("approve_"):
         _, uid, cr = data.split("_")
         adjust_credits(int(uid), int(cr))
@@ -502,7 +492,6 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except: pass
         await query.edit_message_caption(caption=f"❌ **REJECTED**\nUser: `{uid}`", reply_markup=None, parse_mode="Markdown")
 
-# --- SCREENSHOT HANDLER ---
 async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     data = ctx.user_data.get('awaiting_screenshot')
@@ -525,17 +514,14 @@ async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.message.reply_text(f"❌ Error sending to admin: {e}", parse_mode="Markdown")
 
-# --- DESCRIPTION CLEANER (ANTI-SPAM) ---
 async def force_set_description(application: Application):
     try:
         description_text = f"🔥 Welcome to Premium OSINT Bot!\n\nJoin our Support Group for help:\n{YOUR_GROUP_LINK}"
         await application.bot.set_my_description(description=description_text)
         await application.bot.set_my_short_description(short_description="Premium OSINT Bot")
-        print("[*] Description successfully forced and spam removed!")
     except Exception as e:
         print(f"Description update error: {e}")
 
-# --- APP SETUP ---
 def main():
     app = Application.builder().token(BOT_TOKEN).post_init(force_set_description).build()
     
