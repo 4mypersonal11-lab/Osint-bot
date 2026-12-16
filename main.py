@@ -10,21 +10,34 @@ from io import BytesIO
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton, BotCommand, MenuButtonCommands
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
-# --- READING FROM RAILWAY VARIABLES ---
+# ==================== CONFIG ====================
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_FALLBACK_TOKEN")
 SUPER_ADMIN_ID = int(os.getenv("SUPER_ADMIN_ID", "8786686789"))
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "@heart_of_public")
+DEVELOPER_CHANNEL = os.getenv("DEVELOPER_CHANNEL", "@sufiyanr31")
 CHANNEL_1 = os.getenv("CHANNEL_1", "@biggest_4_public")
 CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
+
+# APIs
 TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
 TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
 
+# Primary/Secondary Number API
 DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
+DEFAULT_NUM_API_2 = os.getenv("DEFAULT_NUM_API_2", "")
 DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
-AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 
+# Vehicle API
+VEHICLE_API = "https://vehicle-info-api-bi3q.onrender.com"
+# Spinny PAN API
+SPINNY_PAN_API = "https://spinny-api-i23c.onrender.com"
+# UPI API
+UPI_API = "https://upi-info-api-9odj.onrender.com"
+UPI_API_KEY = "LIFETIME"
+
+AUTO_DELETE_SECONDS = int(os.getenv("AUTO_DELETE_SECONDS", "30"))
 YOUR_GROUP_LINK = "https://t.me/+KOjknYWGPvtkOWQx"
 OWNER_TG_LINK = f"https://t.me/{OWNER_USERNAME.replace('@', '')}"
 
@@ -44,6 +57,7 @@ SMALL_CAPS_MAP = {
 def scp(text): return ''.join(SMALL_CAPS_MAP.get(ch, ch) for ch in str(text))
 LINE = "━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+# ==================== DB ====================
 def init_db():
     conn = sqlite3.connect('users.db')
     c = conn.cursor()
@@ -56,8 +70,9 @@ def init_db():
     conn.commit()
     c.execute("INSERT OR IGNORE INTO admins (user_id) VALUES (?)", (SUPER_ADMIN_ID,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('num_api', ?)", (DEFAULT_NUM_API,))
+    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('num_api_2', ?)", (DEFAULT_NUM_API_2,))
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('aadhar_api', ?)", (DEFAULT_AADHAR_API,))
-    c.execute("UPDATE users SET credits = 9999999") 
+    c.execute("UPDATE users SET credits = 9999999")
     conn.commit(); conn.close()
 init_db()
 
@@ -84,13 +99,6 @@ def add_user(user_id, refer_by=0):
     if not c.fetchone():
         c.execute("INSERT INTO users (user_id, credits, join_date, refer_by, join_bonus_claimed) VALUES (?, ?, ?, ?, 1)", (user_id, 9999999, date, refer_by))
         conn.commit()
-        if refer_by != 0:
-            c.execute("SELECT has_referred FROM users WHERE user_id=?", (refer_by,))
-            ref_status = c.fetchone()
-            if ref_status and ref_status[0] == 0:
-                c.execute("UPDATE users SET credits = credits + 2, has_referred = 1 WHERE user_id=?", (refer_by,))
-                c.execute("UPDATE users SET credits = credits + 2 WHERE user_id=?", (user_id,))
-                conn.commit()
     conn.close()
 
 def adjust_credits(user_id, amount):
@@ -127,22 +135,21 @@ async def is_user_joined(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         m1 = await ctx.bot.get_chat_member(chat_id=CHANNEL_1, user_id=user_id)
         m2 = await ctx.bot.get_chat_member(chat_id=CHANNEL_2, user_id=user_id)
         return m1.status in ['member', 'administrator', 'creator'] and m2.status in ['member', 'administrator', 'creator']
-    except: return False 
+    except: return False
 
 async def auto_delete_message(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int, message_id: int):
     await asyncio.sleep(AUTO_DELETE_SECONDS)
     try: await ctx.bot.delete_message(chat_id=chat_id, message_id=message_id)
     except: pass
 
+# ==================== API FETCHERS ====================
 def fetch_num(api_url, query):
     try:
         r = requests.get(f"{api_url}{query}", timeout=60).json()
         if r.get("count", 0) > 0 and "results" in r:
             return r
         return None
-    except Exception as e:
-        print(f"Num API Error: {e}")
-        return None
+    except: return None
 
 def fetch_tg(tg_id):
     try:
@@ -150,10 +157,45 @@ def fetch_tg(tg_id):
         return r if r.get("status") == True else None
     except: return None
 
+def fetch_vehicle(vnum):
+    try:
+        r = requests.get(f"{VEHICLE_API}/vehicle?num={vnum}", timeout=60).json()
+        if r.get("success_count", 0) > 0:
+            return r
+        return None
+    except: return None
+
+def fetch_pan(pan):
+    try:
+        r = requests.get(f"{SPINNY_PAN_API}/pan?pan_number={pan}", timeout=60).json()
+        if r.get("success"):
+            return r
+        return None
+    except: return None
+
+def fetch_upi(upi_id):
+    try:
+        r = requests.get(f"{UPI_API}/api/upi/check", params={"api_key": UPI_API_KEY, "upi_id": upi_id}, timeout=60).json()
+        if r.get("status") == "success":
+            return r
+        return None
+    except: return None
+
+def fetch_upi_scan(mobile):
+    try:
+        r = requests.get(f"{UPI_API}/api/upi/scan", params={"api_key": UPI_API_KEY, "mobile": mobile}, timeout=60).json()
+        if r.get("status") == "success":
+            return r
+        return None
+    except: return None
+
+# ==================== KEYBOARDS ====================
 def get_main_keyboard(user_id):
     kb = [
         [KeyboardButton("🟢 📱 NUMBER INFO"), KeyboardButton("🔵 🆔 AADHAAR INFO")],
         [KeyboardButton("🟣 ✈️ TG TO NUMBER"), KeyboardButton("🟠 👨‍👩‍👧‍👦 FAMILY INFO")],
+        [KeyboardButton("🚗 VEHICLE INFO"), KeyboardButton("🪪 PAN INFO")],
+        [KeyboardButton("💳 UPI CHECK"), KeyboardButton("📱 UPI SCAN")],
         [KeyboardButton("🟡 💰 BALANCE"), KeyboardButton("🟢 🛒 BUY CREDITS")],
         [KeyboardButton("💻 ʙᴜʏ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ"), KeyboardButton("🔌 ʙᴜʏ ᴀᴘɪ")],
         [KeyboardButton("🔵 🔗 REFERRAL")]
@@ -177,10 +219,11 @@ def get_admin_keyboard():
 
 async def send_no_credit_msg(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     kb = [[InlineKeyboardButton("🛒 Buy Credits Now", callback_data="buy_credits")]]
-    text = f"❌ **0 Credits!**\n\nPehle credit buy kar fir search kar ladle 😎🤌"
+    text = "❌ **0 Credits!**\n\nPehle credit buy kar fir search kar 😎"
     if update.callback_query: await update.callback_query.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     else: await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
+# ==================== COMMANDS ====================
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     if is_banned(user_id): return await update.message.reply_text("🚫 **You are banned.**", parse_mode="Markdown")
@@ -189,10 +232,20 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user = get_user(user_id)
 
     if not await is_user_joined(update, ctx):
-        kb = [[InlineKeyboardButton("🔴 Join Channel 1", url=f"https://t.me/{CHANNEL_1.replace('@', '')}")], [InlineKeyboardButton("🔴 Join Channel 2", url=f"https://t.me/{CHANNEL_2.replace('@', '')}")], [InlineKeyboardButton("🟢 ✅ VERIFY JOIN", callback_data="verify_join")]]
-        return await update.message.reply_text(f"⚠️ *{scp('ACCESS DENIED')}* ⚠️\n\nBhai pehle dono channel join kar, fir verify kar. Uske baad hi bot chalega!", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        kb = [
+            [InlineKeyboardButton("🔴 Join Channel 1", url=f"https://t.me/{CHANNEL_1.replace('@', '')}")],
+            [InlineKeyboardButton("🔴 Join Channel 2", url=f"https://t.me/{CHANNEL_2.replace('@', '')}")],
+            [InlineKeyboardButton("🟢 ✅ VERIFY JOIN", callback_data="verify_join")]
+        ]
+        return await update.message.reply_text(f"⚠️ *{scp('ACCESS DENIED')}* ⚠️\n\nBhai pehle dono channel join kar, fir verify kar!", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
-    text = (f"🔥 *{scp('PREMIUM OSINT BOT')}* 🔥\n\n✨ *{scp('Welcome')}, {update.effective_user.first_name}!*\n\n⭐ *{scp('User ID')}:* `{user_id}`\n💎 *{scp('Credits')}:* {user[0]}\n👑 *{scp('Owner')}:* <b>{OWNER_USERNAME}</b>\n\n{LINE}\n⚡ *{scp('Cost')}:* 1 {scp('Credit/Search')}\n\n👇 *{scp('Use buttons below to start')}*")
+    text = (f"🔥 *{scp('PREMIUM OSINT BOT')}* 🔥\n\n"
+            f"✨ *{scp('Welcome')}, {update.effective_user.first_name}!*\n\n"
+            f"⭐ *{scp('User ID')}:* `{user_id}`\n"
+            f"💎 *{scp('Credits')}:* {user[0]}\n"
+            f"👑 *{scp('Owner')}:* <b>{OWNER_USERNAME}</b>\n\n"
+            f"{LINE}\n⚡ *{scp('Cost')}:* 1 {scp('Credit/Search')}\n\n"
+            f"👇 *{scp('Use buttons below to start')}*")
     await update.message.reply_text(text, reply_markup=get_main_keyboard(user_id), parse_mode="HTML")
 
 async def verify_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -201,31 +254,31 @@ async def verify_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await query.message.delete(); await start(update, ctx)
     else: await query.answer("❌ Bhai pehle dono channel join kar, fir verify kar!", show_alert=True)
 
-# --- NAYA ADMIN COMMAND (Jo start ke bagal me aayega) ---
 async def admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     kb = [[InlineKeyboardButton("🟢 💬 Contact Admin", url=OWNER_TG_LINK)]]
     await update.message.reply_text("👑 **CONTACT ADMIN** 👑\n\nClick below to message the owner directly.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
 async def admin_command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id):
-        return await admin(update, ctx) # Agar admin nahi hai, toh direct owner ka link dega
+        return await admin(update, ctx)
     else: await update.message.reply_text("⚙️ **Admin Control Panel**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
 
 async def admin_change_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     kb = [
-        [InlineKeyboardButton("🟢 Number API", callback_data="api_num")],
-        [InlineKeyboardButton("🔵 Aadhar API", callback_data="api_aadhar")]
+        [InlineKeyboardButton("🟢 Primary Number API", callback_data="api_num")],
+        [InlineKeyboardButton("🔵 Secondary Number API", callback_data="api_num_2")],
+        [InlineKeyboardButton("🟣 Aadhar API", callback_data="api_aadhar")]
     ]
     await update.message.reply_text("⚙️ **CHANGE API SETTINGS**\n\nSelect which API you want to update:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
 async def admin_add_credits_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
-    await update.message.reply_text("💎 **Add Credits**\n\nFormat: `USER_ID AMOUNT`\nExample: `12345678 50`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
+    await update.message.reply_text("💎 **Add Credits**\n\nFormat: `USER_ID AMOUNT`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
 async def admin_remove_credits_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
-    await update.message.reply_text("❌ **Remove Credits**\n\nFormat: `USER_ID AMOUNT`\nExample: `12345678 20`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
+    await update.message.reply_text("❌ **Remove Credits**\n\nFormat: `USER_ID AMOUNT`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
 async def admin_ban_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
@@ -263,14 +316,20 @@ async def admin_records(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def admin_api_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     msg = await update.message.reply_text("⚙️ **Checking APIs...**")
-    num_status, aadhar_status = "🔴 Down", "🔴 Down"
-    try:
-        if requests.get(f"{get_setting('num_api')}9876543210", timeout=15).status_code == 200: num_status = "🟢 Online"
+    num_status, num2_status, aadhar_status, veh_status, pan_status, upi_status = "🔴", "🔴", "🔴", "🔴", "🔴", "🔴"
+    try: num_status = "🟢" if requests.get(f"{get_setting('num_api')}9876543210", timeout=15).status_code == 200 else "🔴"
     except: pass
-    try:
-        if requests.get(f"{get_setting('aadhar_api')}123456789012", timeout=15).status_code == 200: aadhar_status = "🟢 Online"
+    try: num2_status = "🟢" if requests.get(f"{get_setting('num_api_2')}9876543210", timeout=15).status_code == 200 else "🔴"
     except: pass
-    await msg.edit_text(f"⚙️ *API STATUS* ⚙️\n\n📱 *Number API:* {num_status}\n🆔 *Aadhar API:* {aadhar_status}", parse_mode="Markdown")
+    try: aadhar_status = "🟢" if requests.get(f"{get_setting('aadhar_api')}123456789012", timeout=15).status_code == 200 else "🔴"
+    except: pass
+    try: veh_status = "🟢" if requests.get(f"{VEHICLE_API}/health", timeout=15).status_code == 200 else "🔴"
+    except: pass
+    try: pan_status = "🟢" if requests.get(f"{SPINNY_PAN_API}/", timeout=15).status_code == 200 else "🔴"
+    except: pass
+    try: upi_status = "🟢" if requests.get(f"{UPI_API}/", timeout=15).status_code == 200 else "🔴"
+    except: pass
+    await msg.edit_text(f"⚙️ *API STATUS* ⚙️\n\n📱 Primary Number: {num_status}\n📱 Secondary Number: {num2_status}\n🆔 Aadhar: {aadhar_status}\n🚗 Vehicle: {veh_status}\n🪪 PAN: {pan_status}\n💳 UPI: {upi_status}", parse_mode="Markdown")
 
 async def process_broadcast(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
@@ -278,20 +337,14 @@ async def process_broadcast(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     conn = sqlite3.connect('users.db'); c = conn.cursor()
     c.execute("SELECT user_id FROM users")
     users = c.fetchall(); conn.close()
-    
     success, failed = 0, 0
     status = await update.message.reply_text(f"📣 Broadcasting to {len(users)} users...")
-    
     for (uid,) in users:
-        try:
-            await msg.copy(chat_id=uid)
-            success += 1
-            await asyncio.sleep(0.1)
-        except Exception:
-            failed += 1
-            
+        try: await msg.copy(chat_id=uid); success += 1; await asyncio.sleep(0.1)
+        except: failed += 1
     await status.edit_text(f"✅ **Broadcast Complete!**\n\nSent: {success}\nFailed: {failed}", parse_mode="Markdown")
 
+# ==================== MESSAGE HANDLER ====================
 async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     user_id = update.effective_user.id
@@ -300,13 +353,12 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if is_admin(user_id) and ctx.user_data.get('awaiting_api_url'):
         api_type = ctx.user_data['awaiting_api_url']
         new_url = text.strip()
-        
         if new_url.startswith("http"):
             set_setting(api_type, new_url)
             ctx.user_data['awaiting_api_url'] = None
-            await update.message.reply_text(f"✅ **API Updated Successfully!**\n\n`{api_type}` is now set to:\n`{new_url}`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
+            await update.message.reply_text(f"✅ **API Updated!**\n\n`{api_type}` = `{new_url}`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
         else:
-            await update.message.reply_text("❌ **Invalid URL!**\nPlease send a valid link starting with `http://` or `https://`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
+            await update.message.reply_text("❌ Invalid URL!", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
         return
 
     if is_admin(user_id) and ctx.user_data.get('awaiting_broadcast'):
@@ -323,7 +375,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 uid, amt = int(parts[0]), int(parts[1])
                 adjust_credits(uid, amt)
                 await update.message.reply_text(f"✅ Added {amt} credits to `{uid}`", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
-                try: await ctx.bot.send_message(uid, f"🎉 **Congratulations!**\n\nAdmin has added **{amt} Credits** to your account.\n\n💎 **Check your balance:** /start", parse_mode="Markdown")
+                try: await ctx.bot.send_message(uid, f"🎉 Admin added **{amt} Credits**!", parse_mode="Markdown")
                 except: pass
                 return
         except: pass
@@ -336,49 +388,49 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb = [
             [InlineKeyboardButton("💎 10 CR - ₹30", callback_data="buy_10"), InlineKeyboardButton("💎 25 CR - ₹70", callback_data="buy_25")],
             [InlineKeyboardButton("💎 50 CR - ₹130", callback_data="buy_50"), InlineKeyboardButton("💎 100 CR - ₹250", callback_data="buy_100")],
-            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=OWNER_TG_LINK)]
+            [InlineKeyboardButton("👑 Contact Owner", url=OWNER_TG_LINK)]
         ]
-        return await update.message.reply_text("🛒 **BUY CREDITS**\n\nSelect a plan below:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        return await update.message.reply_text("🛒 **BUY CREDITS**\n\nSelect a plan:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
     if text == "💻 ʙᴜʏ sᴏᴜʀᴄᴇ ᴄᴏᴅᴇ":
         conn = sqlite3.connect('users.db')
-        try:
-            conn.execute("INSERT INTO src_requests (user_id, created_at) VALUES (?, ?)", (user_id, datetime.datetime.now().isoformat()))
-            conn.commit()
-        except Exception as e:
-            print(f"DB Error: {e}")
-        finally:
-            conn.close()
-        
+        try: conn.execute("INSERT INTO src_requests (user_id, created_at) VALUES (?, ?)", (user_id, datetime.datetime.now().isoformat())); conn.commit()
+        except: pass
+        finally: conn.close()
         kb = [[InlineKeyboardButton("💬 Message Owner", url=OWNER_TG_LINK)]]
-        return await update.message.reply_text("💻 **BUY SOURCE CODE** 💻\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        return await update.message.reply_text("💻 **BUY SOURCE CODE**\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
     if text == "🔌 ʙᴜʏ ᴀᴘɪ":
         kb = [[InlineKeyboardButton("💬 Message Owner", url=OWNER_TG_LINK)]]
-        return await update.message.reply_text("🔌 **BUY API** 🔌\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
+        return await update.message.reply_text("🔌 **BUY API**\n\nClick below to message Owner:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
     if text == "🔵 🔗 REFERRAL":
         bot_info = await ctx.bot.get_me()
-        user = get_user(user_id)
-        if user[5] == 1: return await update.message.reply_text("⚠️ **Aap ek hi ID ko refer kar sakte hain.**", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
-        else: return await update.message.reply_text(f"🔗 **Your Referral Link:**\n`https://t.me/{bot_info.username}?start={user_id}`\n\nShare and get 2 credits per join!", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
+        return await update.message.reply_text(f"🔗 **Your Referral Link:**\n`https://t.me/{bot_info.username}?start={user_id}`\n\nShare and get 2 credits per join!", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
 
-    if text in ["🟢 📱 NUMBER INFO", "🔵 🆔 AADHAAR INFO", "🟣 ✈️ TG TO NUMBER", "🟠 👨‍👩‍👧‍👦 FAMILY INFO"]:
+    # ---- NEW BUTTONS PROMPTS ----
+    if text in ["🟢 📱 NUMBER INFO", "🔵 🆔 AADHAAR INFO", "🟣 ✈️ TG TO NUMBER", "🟠 👨‍👩‍👧‍👦 FAMILY INFO",
+                "🚗 VEHICLE INFO", "🪪 PAN INFO", "💳 UPI CHECK", "📱 UPI SCAN"]:
         if not await is_user_joined(update, ctx): return
         if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
-        msg = {
+        prompts = {
             "🟢 📱 NUMBER INFO": "📱 **Send 10-digit Mobile Number:**\nExample: `9999911111` or `+919999911111`",
             "🔵 🆔 AADHAAR INFO": "🆔 **Send 12-digit Aadhaar:**\nExample: `123456789012`",
             "🟣 ✈️ TG TO NUMBER": "✈️ **Send Telegram ID:**\nExample: `8518042438`",
-            "🟠 👨‍👩‍👧‍👦 FAMILY INFO": "👨‍👩‍👧‍👦 **Send 12-digit Aadhaar:**\nExample: `123456789012`"
-        }[text]
-        return await update.message.reply_text(msg, reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
+            "🟠 👨‍👩‍👧‍👦 FAMILY INFO": "👨‍👩‍👧‍👦 **Send 12-digit Aadhaar:**\nExample: `123456789012`",
+            "🚗 VEHICLE INFO": "🚗 **Send Vehicle Registration Number:**\nExample: `GJ27ED6235` or `MH12AB1234`",
+            "🪪 PAN INFO": "🪪 **Send 10-character PAN Number:**\nExample: `BQNPA4960M`",
+            "💳 UPI CHECK": "💳 **Send UPI ID:**\nExample: `9365723794@ybl` or `name@okhdfcbank`",
+            "📱 UPI SCAN": "📱 **Send 10-digit Mobile Number:**\nExample: `8967844123`"
+        }
+        return await update.message.reply_text(prompts[text], reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
+    # ---- ADMIN ----
     if is_admin(user_id):
         if text == "👑 ADMIN PANEL": return await admin_command(update, ctx)
         elif text == "♾️ UNLIMITED CREDITS":
             adjust_credits(user_id, 9999999)
-            return await update.message.reply_text("♾️ **Unlimited Credits Added!**", reply_markup=get_admin_keyboard())
+            return await update.message.reply_text("♾️ Unlimited Credits Added!", reply_markup=get_admin_keyboard())
         elif text == "🟣 📊 RECORDS": return await admin_records(update, ctx)
         elif text == "🔵 📊 STATS": return await admin_stats(update, ctx)
         elif text == "⚙️ CHANGE API": return await admin_change_api(update, ctx)
@@ -389,28 +441,39 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif text == "🟢 ✅ UNBAN USER": return await admin_unban_start(update, ctx)
         elif text == "🟡 📣 BROADCAST": return await admin_broadcast_start(update, ctx)
 
+    # ---- EXECUTION ----
     clean_text = text.replace(" ", "").replace("-", "").strip()
     if clean_text.startswith("+91"): clean_text = clean_text[3:]
     elif clean_text.startswith("91") and len(clean_text) == 12: clean_text = clean_text[2:]
-    
-    if clean_text.isdigit() and len(clean_text) == 10: await do_search_num(update, ctx, clean_text)
-    elif clean_text.isdigit() and len(clean_text) == 12: await do_search_aadhar(update, ctx, clean_text)
-    elif clean_text.isdigit() and len(clean_text) < 15: await do_search_tg(update, ctx, clean_text)
 
+    if "@" in text:
+        await do_search_upi(update, ctx, text.strip())
+    elif clean_text.isdigit() and len(clean_text) == 10:
+        await do_search_num(update, ctx, clean_text)
+    elif clean_text.isdigit() and len(clean_text) == 12:
+        await do_search_aadhar(update, ctx, clean_text)
+    elif clean_text.isdigit() and len(clean_text) < 15:
+        await do_search_tg(update, ctx, clean_text)
+    elif len(clean_text) == 10 and clean_text[:5].isalpha() and clean_text[5:9].isdigit():
+        await do_search_pan(update, ctx, clean_text)
+    elif len(clean_text) >= 6 and clean_text[:2].isalpha() and clean_text[2:4].isdigit():
+        await do_search_vehicle(update, ctx, clean_text)
+
+# ==================== SEARCH EXECUTORS ====================
 async def do_search_num(update, ctx, num):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🔍 **Searching Number** `{num}`...", parse_mode="Markdown")
-    deduct_credit(user_id); log_search(user_id, "NUMBER", num) 
-    
+    deduct_credit(user_id); log_search(user_id, "NUMBER", num)
     res = fetch_num(get_setting('num_api'), num)
+    if not res and get_setting('num_api_2'):
+        msg2 = await msg.edit_text(f"🔍 **Deep Searching Number** `{num}`...\n⏳ Please wait...", parse_mode="Markdown")
+        res = fetch_num(get_setting('num_api_2'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
-    
     out = f"🕵️‍♂️ **DATA FOUND**\n**Number:** `{num}`\n\n"
     for i, r in enumerate(res['results'][:3], 1):
         out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name', 'N/A')}\n▪️ **Father:** {r.get('fathersName', 'N/A')}\n▪️ **Aadhar:** {r.get('aadharNumber', 'N/A')}\n▪️ **Address:** {r.get('address', 'N/A')}\n\n"
     out += f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
-    
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
@@ -419,10 +482,8 @@ async def do_search_aadhar(update, ctx, num):
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🔍 **Searching Aadhar** `{num}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "AADHAR", num)
-    
     res = fetch_num(get_setting('aadhar_api'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
-    
     out = f"🕵️‍♂️ **AADHAR FOUND**\n\n"
     for i, r in enumerate(res['results'][:3], 1):
         out += f"👤 **Record {i}**\n▪️ **Name:** {r.get('name', 'N/A')}\n▪️ **Mobile:** {r.get('phoneNumber', 'N/A')}\n▪️ **Address:** {r.get('address', 'N/A')}\n\n"
@@ -435,16 +496,75 @@ async def do_search_tg(update, ctx, tid):
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"✈️ **Searching TG ID** `{tid}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "TELEGRAM_ID", tid)
-    
     res = fetch_tg(tid)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
-    
     out = f"✈️ **TG DATA FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
-    for p in res.get("phone", [])[:5]: out += f"📱 `{p.get('country_code')}{p.get('number')}` ({p.get('country')})\n"
+    for p in res.get("phone", [])[:5]:
+        out += f"📱 `{p.get('country_code')}{p.get('number')}` ({p.get('country')})\n"
     out += f"\n💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
+async def do_search_vehicle(update, ctx, vnum):
+    user_id = update.effective_user.id
+    if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
+    msg = await update.message.reply_text(f"🚗 **Searching Vehicle** `{vnum}`...", parse_mode="Markdown")
+    deduct_credit(user_id); log_search(user_id, "VEHICLE", vnum)
+    res = fetch_vehicle(vnum)
+    if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    d = res.get("data", {})
+    out = (f"🚗 **VEHICLE INFO**\n**Reg:** `{vnum}`\n\n"
+           f"👤 **Owner:** {d.get('owner', 'N/A')}\n"
+           f"🏭 **Maker:** {d.get('maker', 'N/A')}\n"
+           f"🚘 **Model:** {d.get('model', 'N/A')}\n"
+           f"⛽ **Fuel:** {d.get('fuel', 'N/A')}\n"
+           f"🎨 **Color:** {d.get('color', 'N/A')}\n"
+           f"🔢 **Chassis:** {d.get('chassis', 'N/A')}\n"
+           f"⚙️ **Engine:** {d.get('engine', 'N/A')}\n"
+           f"📅 **Reg Date:** {d.get('reg_date', 'N/A')}\n"
+           f"🏢 **RTO:** {d.get('rto', 'N/A')}\n"
+           f"📱 **Mobile:** {res.get('mobile', 'N/A')}\n"
+           f"💰 **Challans:** {d.get('pending_challans', 'N/A')}\n\n"
+           f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_")
+    await msg.edit_text(out, parse_mode="Markdown")
+    asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
+
+async def do_search_pan(update, ctx, pan):
+    user_id = update.effective_user.id
+    if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
+    msg = await update.message.reply_text(f"🪪 **Searching PAN** `{pan}`...", parse_mode="Markdown")
+    deduct_credit(user_id); log_search(user_id, "PAN", pan)
+    res = fetch_pan(pan)
+    if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    d = res.get("data", {})
+    out = f"🪪 **PAN INFO**\n**PAN:** `{pan}`\n\n"
+    if isinstance(d, dict):
+        for k, v in list(d.items())[:15]:
+            if v: out += f"▪️ **{k}:** {v}\n"
+    out += f"\n💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
+    await msg.edit_text(out, parse_mode="Markdown")
+    asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
+
+async def do_search_upi(update, ctx, upi_id):
+    user_id = update.effective_user.id
+    if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
+    msg = await update.message.reply_text(f"💳 **Checking UPI** `{upi_id}`...", parse_mode="Markdown")
+    deduct_credit(user_id); log_search(user_id, "UPI", upi_id)
+    res = fetch_upi(upi_id)
+    if not res: return await msg.edit_text("❌ **Invalid VPA / Data Not Found.**", parse_mode="Markdown")
+    rp = res.get("razorpay_details") or {}
+    out = (f"💳 **UPI INFO**\n**UPI:** `{upi_id}`\n\n"
+           f"👤 **Holder:** {res.get('account_holder', 'N/A')}\n"
+           f"🏦 **Bank:** {res.get('bank_name', 'N/A')}\n"
+           f"🏢 **IFSC:** `{res.get('ifsc', 'N/A')}`\n"
+           f"📌 **Branch:** {rp.get('branch', 'N/A')}\n"
+           f"📍 **City:** {rp.get('city', 'N/A')}\n"
+           f"🗺️ **State:** {rp.get('state', 'N/A')}\n\n"
+           f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_")
+    await msg.edit_text(out, parse_mode="Markdown")
+    asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
+
+# ==================== BUTTON HANDLER ====================
 async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query; await query.answer()
     data = query.data; user_id = update.effective_user.id
@@ -454,109 +574,35 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb = [
             [InlineKeyboardButton("💎 10 CR - ₹30", callback_data="buy_10"), InlineKeyboardButton("💎 25 CR - ₹70", callback_data="buy_25")],
             [InlineKeyboardButton("💎 50 CR - ₹130", callback_data="buy_50"), InlineKeyboardButton("💎 100 CR - ₹250", callback_data="buy_100")],
-            [InlineKeyboardButton("👑 Contact Owner (Custom)", url=OWNER_TG_LINK)]
+            [InlineKeyboardButton("👑 Contact Owner", url=OWNER_TG_LINK)]
         ]
-        await query.message.edit_text("🛒 **BUY CREDITS**\n\nSelect a plan below:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-    elif data.startswith("buy_"):
-        plan = PLANS.get(data.split("_")[1])
-        if plan:
-            upi_url = f"upi://pay?pa={UPI_ID}&pn={UPI_NAME.replace(' ', '%20')}&am={plan['price']}&cu=INR&tn=Buy%20Credits"
-            qr = qrcode.make(upi_url)
-            bio = BytesIO(); qr.save(bio, 'PNG'); bio.seek(0)
-            
-            kb = [[InlineKeyboardButton("📸 Upload Screenshot", callback_data=f"ss_{plan['credits']}_{plan['price']}")], [InlineKeyboardButton("👑 Contact Owner", url=f"{OWNER_TG_LINK}?text=I%20paid%20for%20{plan['credits']}%20credits")]]
-            await query.message.reply_photo(photo=bio, caption=f"💰 **PAYMENT** 💰\n\n💎 **Plan:** {plan['credits']} Credits\n💵 **Amount:** ₹{plan['price']}\n\n👇 Scan QR & Pay, then upload screenshot.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-    
-    elif data.startswith("ss_"):
-        _, cr, pr = data.split("_")
-        ctx.user_data['awaiting_screenshot'] = {"credits": cr, "price": pr}
-        await query.message.reply_text("📸 **Please upload your payment screenshot now.**", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
-        
-    elif data.startswith("history_"):
-        target_uid = data.split("_")[1]
-        conn = sqlite3.connect('users.db'); c = conn.cursor()
-        c.execute("SELECT search_type, search_query, search_date FROM search_history WHERE user_id=? ORDER BY id DESC LIMIT 15", (target_uid,))
-        history = c.fetchall(); conn.close()
-        if not history: return await query.answer("No history found for this user.", show_alert=True)
-        text = f"🟣 *HISTORY* 🟣\n\n👤 User ID: `{target_uid}`\n\n"
-        for h in history: text += f"🔹 **{h[0]}:** `{h[1]}`\n   📅 _{h[2]}_\n\n"
-        await query.message.edit_text(text, parse_mode="Markdown")
-
+        await query.message.edit_text("🛒 **BUY CREDITS**\n\nSelect plan:", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
     elif data.startswith("api_"):
         api_type = data.split("_")[1]
-        db_key = "num_api" if api_type == "num" else "aadhar_api"
+        db_key = {"num": "num_api", "num_2": "num_api_2", "aadhar": "aadhar_api"}.get(api_type, "num_api")
         ctx.user_data['awaiting_api_url'] = db_key
-        await query.message.reply_text(f"🔗 **Please send the new API URL for {api_type.upper()}:**\n\nExample format: `https://api.example.com/search?q=`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
-
-    elif data.startswith("approve_"):
-        _, uid, cr = data.split("_")
-        adjust_credits(int(uid), int(cr))
-        try: await ctx.bot.send_message(int(uid), f"🎉 **Congratulations!**\n\nYour payment was approved. **{cr} Credits** have been added to your account.\n\n💎 **Check your balance:** /start", parse_mode="Markdown")
-        except: pass
-        await query.edit_message_caption(caption=f"✅ **APPROVED**\nUser: `{uid}`\nCredits: {cr}", reply_markup=None, parse_mode="Markdown")
-        
-    elif data.startswith("reject_"):
-        _, uid = data.split("_")
-        kb = [[InlineKeyboardButton("👑 Contact Owner", url=OWNER_TG_LINK)]]
-        try: await ctx.bot.send_message(int(uid), "❌ **Rejected by Owner.**\n\nContact owner for help.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
-        except: pass
-        await query.edit_message_caption(caption=f"❌ **REJECTED**\nUser: `{uid}`", reply_markup=None, parse_mode="Markdown")
+        await query.message.reply_text(f"🔗 **Send new API URL for {api_type.upper()}:**\n\nExample: `https://api.example.com/search?q=`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
 async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    data = ctx.user_data.get('awaiting_screenshot')
-    if not data: return
+    pass
 
-    del ctx.user_data['awaiting_screenshot']
-    photo_file_id = update.message.photo[-1].file_id
-    user_name = update.effective_user.username or update.effective_user.first_name
-    
-    admin_msg = f"🧾 **NEW PAYMENT SCREENSHOT**\n\n👤 User: {user_name}\n🆔 ID: `{user_id}`\n💎 Plan: {data['credits']} Credits\n💵 Amount: ₹{data['price']}\n\n👇 Please verify payment."
-    
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("✅ Approve", callback_data=f"approve_{user_id}_{data['credits']}")],
-        [InlineKeyboardButton("❌ Reject", callback_data=f"reject_{user_id}")]
-    ])
-    
-    try:
-        await ctx.bot.send_photo(chat_id=SUPER_ADMIN_ID, photo=photo_file_id, caption=admin_msg, reply_markup=kb, parse_mode="Markdown")
-        await update.message.reply_text("✅ **Screenshot sent to admin!**\n\nWait for approval, credits will be added soon.", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error sending to admin: {e}", parse_mode="Markdown")
-
-# --- FORCE MENU BUTTONS (Start & Admin) ---
 async def post_init(application: Application):
-    # Set bot description
     try:
-        description_text = f"🔥 Welcome to Premium OSINT Bot!\n\nJoin our Support Group for help:\n{YOUR_GROUP_LINK}"
-        await application.bot.set_my_description(description=description_text)
+        await application.bot.set_my_description(description=f"🔥 Welcome to Premium OSINT Bot!\n\nJoin our Support Group:\n{YOUR_GROUP_LINK}")
         await application.bot.set_my_short_description(short_description="Premium OSINT Bot")
-    except Exception as e:
-        print(f"Description update error: {e}")
-
-    # Set commands (/start and /admin) in the blue menu button
-    commands = [
-        BotCommand("start", "🚀 Start the bot"),
-        BotCommand("admin", "👑 Contact Admin")
-    ]
+    except: pass
+    commands = [BotCommand("start", "🚀 Start the bot"), BotCommand("admin", "👑 Contact Admin")]
     try:
         await application.bot.set_my_commands(commands)
-        # Optional: Set the menu button to show commands directly
         await application.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
-        print("[*] Menu buttons (Start & Admin) set successfully!")
-    except Exception as e:
-        print(f"Failed to set commands: {e}")
+    except: pass
 
 def main():
-    # Changed post_init to the new function
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
-    
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("admin", admin)) # /admin calls the admin contact function
-    app.add_handler(CommandHandler("adminpanel", admin_command)) # /adminpanel for actual panel
-    
+    app.add_handler(CommandHandler("admin", admin))
+    app.add_handler(CommandHandler("adminpanel", admin_command))
     app.add_handler(CallbackQueryHandler(button_handler))
-    
     app.add_handler(MessageHandler(filters.Regex("^🟢 💎 ADD POINTS$"), admin_add_credits_start))
     app.add_handler(MessageHandler(filters.Regex("^🔴 ❌ REMOVE POINTS$"), admin_remove_credits_start))
     app.add_handler(MessageHandler(filters.Regex("^🔴 🚫 BAN USER$"), admin_ban_start))
@@ -566,10 +612,7 @@ def main():
     app.add_handler(MessageHandler(filters.Regex("^🟣 📊 RECORDS$"), admin_records))
     app.add_handler(MessageHandler(filters.Regex("^⚙️ CHANGE API$"), admin_change_api))
     app.add_handler(MessageHandler(filters.Regex("^🔵 ⚙️ API STATUS$"), admin_api_status))
-    
-    app.add_handler(MessageHandler(filters.PHOTO, handle_screenshot))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    
     print("[*] Ultimate Pro Max Bot is running...")
     app.run_polling()
 
