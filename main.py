@@ -5,8 +5,7 @@ import time
 import asyncio
 import re
 import os
-import qrcode
-from io import BytesIO
+from collections import defaultdict
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton, BotCommand, MenuButtonCommands
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
@@ -20,20 +19,16 @@ CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 
-# APIs
 TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
 TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
 
-# Primary/Secondary Number API
 DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
 DEFAULT_NUM_API_2 = os.getenv("DEFAULT_NUM_API_2", "")
 DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
 
-# Vehicle API
+# ✅ Naya Vehicle API (user ne diya)
 VEHICLE_API = "https://vehicleinfo-byrack.vercel.app/api?search="
-# Spinny PAN API
 SPINNY_PAN_API = "https://spinny-api-i23c.onrender.com"
-# UPI API
 UPI_API = "https://upi-info-api-9odj.onrender.com"
 UPI_API_KEY = "LIFETIME"
 
@@ -56,6 +51,22 @@ SMALL_CAPS_MAP = {
 }
 def scp(text): return ''.join(SMALL_CAPS_MAP.get(ch, ch) for ch in str(text))
 LINE = "━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+# ==================== CACHING & RATE LIMIT ====================
+_vehicle_cache = {}
+_cache_ttl = 600  # 10 min
+
+_user_last_search = defaultdict(list)
+RATE_LIMIT = 5
+RATE_WINDOW = 60
+
+def check_rate_limit(user_id):
+    now = time.time()
+    _user_last_search[user_id] = [t for t in _user_last_search[user_id] if now - t < RATE_WINDOW]
+    if len(_user_last_search[user_id]) >= RATE_LIMIT:
+        return False
+    _user_last_search[user_id].append(now)
+    return True
 
 # ==================== DB ====================
 def init_db():
@@ -146,8 +157,7 @@ async def auto_delete_message(ctx: ContextTypes.DEFAULT_TYPE, chat_id: int, mess
 def fetch_num(api_url, query):
     try:
         r = requests.get(f"{api_url}{query}", timeout=60).json()
-        if r.get("count", 0) > 0 and "results" in r:
-            return r
+        if r.get("count", 0) > 0 and "results" in r: return r
         return None
     except: return None
 
@@ -157,36 +167,31 @@ def fetch_tg(tg_id):
         return r if r.get("status") == True else None
     except: return None
 
+# ✅ Naya fetch_vehicle (caching ke saath)
 def fetch_vehicle(vnum):
+    if vnum in _vehicle_cache:
+        ts, data = _vehicle_cache[vnum]
+        if time.time() - ts < _cache_ttl:
+            return data
     try:
-        r = requests.get(f"{VEHICLE_API}/vehicle?num={vnum}", timeout=60).json()
-        if r.get("success_count", 0) > 0:
-            return r
+        r = requests.get(f"{VEHICLE_API}{vnum}", timeout=60).json()
+        resp = r.get("response")
+        if resp and resp.get("regNo"):
+            _vehicle_cache[vnum] = (time.time(), resp)
+            return resp
         return None
     except: return None
 
 def fetch_pan(pan):
     try:
         r = requests.get(f"{SPINNY_PAN_API}/pan?pan_number={pan}", timeout=60).json()
-        if r.get("success"):
-            return r
-        return None
+        return r if r.get("success") else None
     except: return None
 
 def fetch_upi(upi_id):
     try:
         r = requests.get(f"{UPI_API}/api/upi/check", params={"api_key": UPI_API_KEY, "upi_id": upi_id}, timeout=60).json()
-        if r.get("status") == "success":
-            return r
-        return None
-    except: return None
-
-def fetch_upi_scan(mobile):
-    try:
-        r = requests.get(f"{UPI_API}/api/upi/scan", params={"api_key": UPI_API_KEY, "mobile": mobile}, timeout=60).json()
-        if r.get("status") == "success":
-            return r
-        return None
+        return r if r.get("status") == "success" else None
     except: return None
 
 # ==================== KEYBOARDS ====================
@@ -259,8 +264,7 @@ async def admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("👑 **CONTACT ADMIN** 👑\n\nClick below to message the owner directly.", reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
 async def admin_command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id):
-        return await admin(update, ctx)
+    if not is_admin(update.effective_user.id): return await admin(update, ctx)
     else: await update.message.reply_text("⚙️ **Admin Control Panel**", reply_markup=get_admin_keyboard(), parse_mode="Markdown")
 
 async def admin_change_api(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -313,23 +317,16 @@ async def admin_records(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb.append([InlineKeyboardButton(f"🔍 See {uid}'s History", callback_data=f"history_{uid}")])
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
+# ✅ Fixed: only check 3 APIs (no vehicle/PAN/UPI auto-ping)
 async def admin_api_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     msg = await update.message.reply_text("⚙️ **Checking APIs...**")
-    num_status, num2_status, aadhar_status, veh_status, pan_status, upi_status = "🔴", "🔴", "🔴", "🔴", "🔴", "🔴"
+    num_status, aadhar_status = "🔴", "🔴"
     try: num_status = "🟢" if requests.get(f"{get_setting('num_api')}9876543210", timeout=15).status_code == 200 else "🔴"
-    except: pass
-    try: num2_status = "🟢" if requests.get(f"{get_setting('num_api_2')}9876543210", timeout=15).status_code == 200 else "🔴"
     except: pass
     try: aadhar_status = "🟢" if requests.get(f"{get_setting('aadhar_api')}123456789012", timeout=15).status_code == 200 else "🔴"
     except: pass
-    try: veh_status = "🟢" if requests.get(f"{VEHICLE_API}/health", timeout=15).status_code == 200 else "🔴"
-    except: pass
-    try: pan_status = "🟢" if requests.get(f"{SPINNY_PAN_API}/", timeout=15).status_code == 200 else "🔴"
-    except: pass
-    try: upi_status = "🟢" if requests.get(f"{UPI_API}/", timeout=15).status_code == 200 else "🔴"
-    except: pass
-    await msg.edit_text(f"⚙️ *API STATUS* ⚙️\n\n📱 Primary Number: {num_status}\n📱 Secondary Number: {num2_status}\n🆔 Aadhar: {aadhar_status}\n🚗 Vehicle: {veh_status}\n🪪 PAN: {pan_status}\n💳 UPI: {upi_status}", parse_mode="Markdown")
+    await msg.edit_text(f"⚙️ *API STATUS* ⚙️\n\n📱 Number API: {num_status}\n🆔 Aadhar API: {aadhar_status}", parse_mode="Markdown")
 
 async def process_broadcast(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
@@ -408,7 +405,6 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         bot_info = await ctx.bot.get_me()
         return await update.message.reply_text(f"🔗 **Your Referral Link:**\n`https://t.me/{bot_info.username}?start={user_id}`\n\nShare and get 2 credits per join!", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
 
-    # ---- NEW BUTTONS PROMPTS ----
     if text in ["🟢 📱 NUMBER INFO", "🔵 🆔 AADHAAR INFO", "🟣 ✈️ TG TO NUMBER", "🟠 👨‍👩‍👧‍👦 FAMILY INFO",
                 "🚗 VEHICLE INFO", "🪪 PAN INFO", "💳 UPI CHECK", "📱 UPI SCAN"]:
         if not await is_user_joined(update, ctx): return
@@ -425,7 +421,6 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         }
         return await update.message.reply_text(prompts[text], reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
 
-    # ---- ADMIN ----
     if is_admin(user_id):
         if text == "👑 ADMIN PANEL": return await admin_command(update, ctx)
         elif text == "♾️ UNLIMITED CREDITS":
@@ -441,10 +436,13 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif text == "🟢 ✅ UNBAN USER": return await admin_unban_start(update, ctx)
         elif text == "🟡 📣 BROADCAST": return await admin_broadcast_start(update, ctx)
 
-    # ---- EXECUTION ----
     clean_text = text.replace(" ", "").replace("-", "").strip()
     if clean_text.startswith("+91"): clean_text = clean_text[3:]
     elif clean_text.startswith("91") and len(clean_text) == 12: clean_text = clean_text[2:]
+
+    # rate limit check
+    if not check_rate_limit(user_id):
+        return await update.message.reply_text("⏳ **Rate limit!** Wait 1 minute before next search.", parse_mode="Markdown")
 
     if "@" in text:
         await do_search_upi(update, ctx, text.strip())
@@ -467,7 +465,7 @@ async def do_search_num(update, ctx, num):
     deduct_credit(user_id); log_search(user_id, "NUMBER", num)
     res = fetch_num(get_setting('num_api'), num)
     if not res and get_setting('num_api_2'):
-        msg2 = await msg.edit_text(f"🔍 **Deep Searching Number** `{num}`...\n⏳ Please wait...", parse_mode="Markdown")
+        await msg.edit_text(f"🔍 **Deep Searching Number** `{num}`...\n⏳ Please wait...", parse_mode="Markdown")
         res = fetch_num(get_setting('num_api_2'), num)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
     out = f"🕵️‍♂️ **DATA FOUND**\n**Number:** `{num}`\n\n"
@@ -505,26 +503,37 @@ async def do_search_tg(update, ctx, tid):
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
+# ✅ Naya vehicle executor (naye API ke hisaab se)
 async def do_search_vehicle(update, ctx, vnum):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🚗 **Searching Vehicle** `{vnum}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "VEHICLE", vnum)
+    
     res = fetch_vehicle(vnum)
-    if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
-    d = res.get("data", {})
-    out = (f"🚗 **VEHICLE INFO**\n**Reg:** `{vnum}`\n\n"
-           f"👤 **Owner:** {d.get('owner', 'N/A')}\n"
-           f"🏭 **Maker:** {d.get('maker', 'N/A')}\n"
-           f"🚘 **Model:** {d.get('model', 'N/A')}\n"
-           f"⛽ **Fuel:** {d.get('fuel', 'N/A')}\n"
-           f"🎨 **Color:** {d.get('color', 'N/A')}\n"
-           f"🔢 **Chassis:** {d.get('chassis', 'N/A')}\n"
-           f"⚙️ **Engine:** {d.get('engine', 'N/A')}\n"
-           f"📅 **Reg Date:** {d.get('reg_date', 'N/A')}\n"
-           f"🏢 **RTO:** {d.get('rto', 'N/A')}\n"
-           f"📱 **Mobile:** {res.get('mobile', 'N/A')}\n"
-           f"💰 **Challans:** {d.get('pending_challans', 'N/A')}\n\n"
+    if not res:
+        return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+    
+    out = (f"🚗 **VEHICLE INFO**\n**Reg:** `{res.get('regNo', vnum)}`\n\n"
+           f"👤 **Owner:** {res.get('owner', 'N/A')}\n"
+           f"👨 **Father:** {res.get('ownerFatherName', 'N/A')}\n"
+           f"🏭 **Maker:** {res.get('manufacturer', 'N/A')}\n"
+           f"🚘 **Model:** {res.get('vehicle', 'N/A')} {res.get('variant', '')}\n"
+           f"⛽ **Fuel:** {res.get('fuelType', 'N/A')}\n"
+           f"🎨 **Color:** {res.get('color', 'N/A')}\n"
+           f"🔢 **Chassis:** {res.get('chassis', 'N/A')}\n"
+           f"⚙️ **Engine:** {res.get('engine', 'N/A')}\n"
+           f"📅 **Reg Date:** {res.get('regDate', 'N/A')}\n"
+           f"🏢 **RTO:** {res.get('regAuthority', 'N/A')}\n"
+           f"🛡️ **Insurance:** {res.get('insuranceCompanyName', 'N/A')}\n"
+           f"📄 **Policy:** {res.get('insurancePolicyNumber', 'N/A')}\n"
+           f"⏳ **Insurance Upto:** {res.get('insuranceUpto', 'N/A')}\n"
+           f"💨 **PUCC:** {res.get('puccNumber', 'N/A')} (valid {res.get('puccValidUpto', 'N/A')})\n"
+           f"💰 **Financer:** {res.get('financerName', 'N/A')}\n"
+           f"📍 **Address:** {res.get('presentAddress', 'N/A')}\n"
+           f"🏷️ **Class:** {res.get('vehicleClass', 'N/A')}\n"
+           f"🪑 **Seats:** {res.get('seatCapacity', 'N/A')}\n"
+           f"🔋 **CC:** {res.get('cubicCapacity', 'N/A')}\n\n"
            f"💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_")
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
@@ -582,9 +591,6 @@ async def button_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         db_key = {"num": "num_api", "num_2": "num_api_2", "aadhar": "aadhar_api"}.get(api_type, "num_api")
         ctx.user_data['awaiting_api_url'] = db_key
         await query.message.reply_text(f"🔗 **Send new API URL for {api_type.upper()}:**\n\nExample: `https://api.example.com/search?q=`", reply_markup=get_cancel_keyboard(), parse_mode="Markdown")
-
-async def handle_screenshot(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    pass
 
 async def post_init(application: Application):
     try:
