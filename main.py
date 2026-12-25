@@ -30,7 +30,7 @@ DEFAULT_NUM_API_2 = os.getenv("DEFAULT_NUM_API_2", "")
 DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
 
 # Vehicle API
-VEHICLE_API = "https://vehicle-info-api-bi3q.onrender.com"
+VEHICLE_API = "https://vehicleinfo-byrack.vercel.app/api?search=RJ14CV0005"
 # Spinny PAN API
 SPINNY_PAN_API = "https://spinny-api-i23c.onrender.com"
 # UPI API
