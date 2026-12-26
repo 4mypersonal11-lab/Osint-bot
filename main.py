@@ -19,7 +19,7 @@ CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 
-# ✅ Naya TG ID API
+# ✅ Naya TG ID API (SevenPrime)
 TG_ID_API_BASE = os.getenv("TG_ID_API_BASE", "https://api.sevenprime.site/index.php")
 TG_ID_API_KEY = os.getenv("TG_ID_API_KEY", "PRIME-A0A72F470E04")
 
@@ -27,7 +27,6 @@ DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
 DEFAULT_NUM_API_2 = os.getenv("DEFAULT_NUM_API_2", "")
 DEFAULT_AADHAR_API = "https://sra-num-aadhar-info-api-main-rose.vercel.app/search?q="
 
-# ✅ Naya Vehicle API (user ne diya)
 VEHICLE_API = "https://vehicleinfo-byrack.vercel.app/api?search="
 SPINNY_PAN_API = "https://spinny-api-i23c.onrender.com"
 UPI_API = "https://upi-info-api-9odj.onrender.com"
@@ -55,7 +54,7 @@ LINE = "━━━━━━━━━━━━━━━━━━━━━━━━
 
 # ==================== CACHING & RATE LIMIT ====================
 _vehicle_cache = {}
-_cache_ttl = 600  # 10 min
+_cache_ttl = 600
 
 _user_last_search = defaultdict(list)
 RATE_LIMIT = 5
@@ -162,7 +161,7 @@ def fetch_num(api_url, query):
         return None
     except: return None
 
-# ✅ Naya fetch_tg (SevenPrime API)
+# ✅ Updated fetch_tg (SevenPrime API)
 def fetch_tg(tg_id):
     try:
         params = {
@@ -170,7 +169,6 @@ def fetch_tg(tg_id):
             "tgidonly": tg_id
         }
         r = requests.get(TG_ID_API_BASE, params=params, timeout=30).json()
-        # API response handle karo (status true ya direct data)
         if r.get("status") is True or r.get("success") is True:
             return r
         if any(k in r for k in ("user_id", "phone", "data", "result")):
@@ -178,7 +176,6 @@ def fetch_tg(tg_id):
         return None
     except: return None
 
-# ✅ Naya fetch_vehicle (caching ke saath)
 def fetch_vehicle(vnum):
     if vnum in _vehicle_cache:
         ts, data = _vehicle_cache[vnum]
@@ -242,6 +239,7 @@ async def send_no_credit_msg(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ==================== COMMANDS ====================
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+    ctx.user_data.pop('pending_action', None)  # reset mode
     if is_banned(user_id): return await update.message.reply_text("🚫 **You are banned.**", parse_mode="Markdown")
     refer_by = int(ctx.args[0]) if ctx.args and ctx.args[0].isdigit() else 0
     add_user(user_id, refer_by)
@@ -328,7 +326,6 @@ async def admin_records(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         kb.append([InlineKeyboardButton(f"🔍 See {uid}'s History", callback_data=f"history_{uid}")])
     await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(kb), parse_mode="Markdown")
 
-# ✅ Fixed: only check 3 APIs (no vehicle/PAN/UPI auto-ping)
 async def admin_api_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_admin(update.effective_user.id): return
     msg = await update.message.reply_text("⚙️ **Checking APIs...**")
@@ -374,6 +371,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await process_broadcast(update, ctx)
 
     if text in ["🔴 🚫 CANCEL", "🏠 MAIN MENU"]:
+        ctx.user_data.pop('pending_action', None)
         return await start(update, ctx)
 
     if is_admin(user_id):
@@ -420,6 +418,20 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 "🚗 VEHICLE INFO", "🪪 PAN INFO", "💳 UPI CHECK", "📱 UPI SCAN"]:
         if not await is_user_joined(update, ctx): return
         if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
+
+        # ✅ Map button -> internal action
+        action_map = {
+            "🟢 📱 NUMBER INFO": "num",
+            "🔵 🆔 AADHAAR INFO": "aadhar",
+            "🟣 ✈️ TG TO NUMBER": "tg",
+            "🟠 👨‍👩‍👧‍👦 FAMILY INFO": "aadhar",
+            "🚗 VEHICLE INFO": "vehicle",
+            "🪪 PAN INFO": "pan",
+            "💳 UPI CHECK": "upi",
+            "📱 UPI SCAN": "num",
+        }
+        ctx.user_data['pending_action'] = action_map[text]
+
         prompts = {
             "🟢 📱 NUMBER INFO": "📱 **Send 10-digit Mobile Number:**\nExample: `9999911111` or `+919999911111`",
             "🔵 🆔 AADHAAR INFO": "🆔 **Send 12-digit Aadhaar:**\nExample: `123456789012`",
@@ -455,6 +467,40 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not check_rate_limit(user_id):
         return await update.message.reply_text("⏳ **Rate limit!** Wait 1 minute before next search.", parse_mode="Markdown")
 
+    # ✅ Agar button ka pending action hai to priority usi ko do
+    pending = ctx.user_data.pop('pending_action', None)
+    if pending == "tg":
+        if clean_text.isdigit():
+            return await do_search_tg(update, ctx, clean_text)
+        else:
+            return await update.message.reply_text("❌ **Invalid Telegram ID.** Sirf numbers bhejo.", parse_mode="Markdown")
+    elif pending == "num":
+        if clean_text.isdigit() and len(clean_text) == 10:
+            return await do_search_num(update, ctx, clean_text)
+        else:
+            return await update.message.reply_text("❌ **Invalid Number.** 10-digit mobile bhejo.", parse_mode="Markdown")
+    elif pending == "aadhar":
+        if clean_text.isdigit() and len(clean_text) == 12:
+            return await do_search_aadhar(update, ctx, clean_text)
+        else:
+            return await update.message.reply_text("❌ **Invalid Aadhaar.** 12-digit bhejo.", parse_mode="Markdown")
+    elif pending == "pan":
+        if len(clean_text) == 10:
+            return await do_search_pan(update, ctx, clean_text.upper())
+        else:
+            return await update.message.reply_text("❌ **Invalid PAN.** 10-character bhejo.", parse_mode="Markdown")
+    elif pending == "vehicle":
+        if len(clean_text) >= 6:
+            return await do_search_vehicle(update, ctx, clean_text.upper())
+        else:
+            return await update.message.reply_text("❌ **Invalid Vehicle No.**", parse_mode="Markdown")
+    elif pending == "upi":
+        if "@" in text:
+            return await do_search_upi(update, ctx, text.strip())
+        else:
+            return await update.message.reply_text("❌ **Invalid UPI ID.** Example: `name@ybl`", parse_mode="Markdown")
+
+    # Fallback auto detect (jab bina button ke direct type kare)
     if "@" in text:
         await do_search_upi(update, ctx, text.strip())
     elif clean_text.isdigit() and len(clean_text) == 10:
@@ -500,7 +546,6 @@ async def do_search_aadhar(update, ctx, num):
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
-# ✅ Updated TG search response parser
 async def do_search_tg(update, ctx, tid):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
@@ -510,7 +555,6 @@ async def do_search_tg(update, ctx, tid):
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
 
     out = f"✈️ **TG DATA FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
-    # Naye API format ke liye flexible parsing
     phones = res.get("phone") or res.get("phones") or []
     if not phones and "data" in res and isinstance(res["data"], list):
         phones = res["data"]
@@ -535,17 +579,14 @@ async def do_search_tg(update, ctx, tid):
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
-# ✅ Naya vehicle executor (naye API ke hisaab se)
 async def do_search_vehicle(update, ctx, vnum):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
     msg = await update.message.reply_text(f"🚗 **Searching Vehicle** `{vnum}`...", parse_mode="Markdown")
     deduct_credit(user_id); log_search(user_id, "VEHICLE", vnum)
-    
     res = fetch_vehicle(vnum)
     if not res:
         return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
-    
     out = (f"🚗 **VEHICLE INFO**\n**Reg:** `{res.get('regNo', vnum)}`\n\n"
            f"👤 **Owner:** {res.get('owner', 'N/A')}\n"
            f"👨 **Father:** {res.get('ownerFatherName', 'N/A')}\n"
