@@ -10,7 +10,7 @@ app = Flask(__name__)
 # ==================== CONFIG ====================
 BACKEND_API_BASE = os.getenv(
     "BACKEND_API_BASE",
-    "https://num-y28z.onrender.com/search?q="
+    "https://num-1-jks3.onrender.com/search?q="
 )
 ADMIN_SECRET = "ADMIN2024XYZ"
 DB_PATH = "api_resale.db"
