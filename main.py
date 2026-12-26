@@ -19,8 +19,9 @@ CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 
-TG_NUM_API_URL = os.getenv("TG_NUM_API_URL", "https://tele-to-phone.felixrdx.xyz/api/developer/Cyb3rB4nn3r/fast")
-TG_NUM_API_KEY = os.getenv("TG_NUM_API_KEY", "ba76fa0f97264dea84364ca1df91a2e8")
+# ✅ Naya TG ID API
+TG_ID_API_BASE = os.getenv("TG_ID_API_BASE", "https://api.sevenprime.site/index.php")
+TG_ID_API_KEY = os.getenv("TG_ID_API_KEY", "PRIME-A0A72F470E04")
 
 DEFAULT_NUM_API = "https://num-y28z.onrender.com/search?q="
 DEFAULT_NUM_API_2 = os.getenv("DEFAULT_NUM_API_2", "")
@@ -161,10 +162,20 @@ def fetch_num(api_url, query):
         return None
     except: return None
 
+# ✅ Naya fetch_tg (SevenPrime API)
 def fetch_tg(tg_id):
     try:
-        r = requests.get(f"{TG_NUM_API_URL}?key={TG_NUM_API_KEY}&userid={tg_id}", timeout=25).json()
-        return r if r.get("status") == True else None
+        params = {
+            "key": TG_ID_API_KEY,
+            "tgidonly": tg_id
+        }
+        r = requests.get(TG_ID_API_BASE, params=params, timeout=30).json()
+        # API response handle karo (status true ya direct data)
+        if r.get("status") is True or r.get("success") is True:
+            return r
+        if any(k in r for k in ("user_id", "phone", "data", "result")):
+            return r
+        return None
     except: return None
 
 # ✅ Naya fetch_vehicle (caching ke saath)
@@ -489,6 +500,7 @@ async def do_search_aadhar(update, ctx, num):
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
 
+# ✅ Updated TG search response parser
 async def do_search_tg(update, ctx, tid):
     user_id = update.effective_user.id
     if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
@@ -496,9 +508,29 @@ async def do_search_tg(update, ctx, tid):
     deduct_credit(user_id); log_search(user_id, "TELEGRAM_ID", tid)
     res = fetch_tg(tid)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
+
     out = f"✈️ **TG DATA FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
-    for p in res.get("phone", [])[:5]:
-        out += f"📱 `{p.get('country_code')}{p.get('number')}` ({p.get('country')})\n"
+    # Naye API format ke liye flexible parsing
+    phones = res.get("phone") or res.get("phones") or []
+    if not phones and "data" in res and isinstance(res["data"], list):
+        phones = res["data"]
+    if not phones and "number" in res:
+        phones = [{"number": res.get("number"), "country_code": res.get("country_code", ""), "country": res.get("country", "")}]
+
+    if phones:
+        for p in phones[:5]:
+            if isinstance(p, dict):
+                cc = p.get("country_code", "")
+                num = p.get("number", p.get("phone", ""))
+                country = p.get("country", "")
+                out += f"📱 `{cc}{num}`"
+                if country: out += f" ({country})"
+                out += "\n"
+            else:
+                out += f"📱 `{p}`\n"
+    else:
+        out += f"📄 **Raw Data:**\n`{str(res)[:400]}`\n"
+
     out += f"\n💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     await msg.edit_text(out, parse_mode="Markdown")
     asyncio.create_task(auto_delete_message(ctx, update.effective_chat.id, msg.message_id))
