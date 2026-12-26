@@ -19,7 +19,7 @@ CHANNEL_2 = os.getenv("CHANNEL_2", "@sufiyanr31")
 UPI_ID = os.getenv("UPI_ID", "trillionadillllxyz@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Mohammad Adil")
 
-# ✅ Naya TG ID API (SevenPrime)
+# ✅ TG TO NUMBER API (SevenPrime)
 TG_ID_API_BASE = os.getenv("TG_ID_API_BASE", "https://api.sevenprime.site/index.php")
 TG_ID_API_KEY = os.getenv("TG_ID_API_KEY", "PRIME-A0A72F470E04")
 
@@ -52,7 +52,8 @@ SMALL_CAPS_MAP = {
 def scp(text): return ''.join(SMALL_CAPS_MAP.get(ch, ch) for ch in str(text))
 LINE = "━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-# ==================== CACHING & RATE LIMIT ====================
+# ==================== GLOBAL STATE ====================
+USER_PENDING = {}  # {user_id: "tg" | "num" | "aadhar" | ...}
 _vehicle_cache = {}
 _cache_ttl = 600
 
@@ -161,20 +162,18 @@ def fetch_num(api_url, query):
         return None
     except: return None
 
-# ✅ Updated fetch_tg (SevenPrime API)
 def fetch_tg(tg_id):
     try:
-        params = {
-            "key": TG_ID_API_KEY,
-            "tgidonly": tg_id
-        }
+        params = {"key": TG_ID_API_KEY, "tgidonly": tg_id}
         r = requests.get(TG_ID_API_BASE, params=params, timeout=30).json()
         if r.get("status") is True or r.get("success") is True:
             return r
-        if any(k in r for k in ("user_id", "phone", "data", "result")):
+        if any(k in r for k in ("user_id", "phone", "data", "result", "tgid")):
             return r
+        return r
+    except Exception as e:
+        print("fetch_tg error:", e)
         return None
-    except: return None
 
 def fetch_vehicle(vnum):
     if vnum in _vehicle_cache:
@@ -239,7 +238,7 @@ async def send_no_credit_msg(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ==================== COMMANDS ====================
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
-    ctx.user_data.pop('pending_action', None)  # reset mode
+    USER_PENDING.pop(user_id, None)  # reset pending
     if is_banned(user_id): return await update.message.reply_text("🚫 **You are banned.**", parse_mode="Markdown")
     refer_by = int(ctx.args[0]) if ctx.args and ctx.args[0].isdigit() else 0
     add_user(user_id, refer_by)
@@ -371,7 +370,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await process_broadcast(update, ctx)
 
     if text in ["🔴 🚫 CANCEL", "🏠 MAIN MENU"]:
-        ctx.user_data.pop('pending_action', None)
+        USER_PENDING.pop(user_id, None)
         return await start(update, ctx)
 
     if is_admin(user_id):
@@ -414,12 +413,12 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         bot_info = await ctx.bot.get_me()
         return await update.message.reply_text(f"🔗 **Your Referral Link:**\n`https://t.me/{bot_info.username}?start={user_id}`\n\nShare and get 2 credits per join!", reply_markup=get_main_keyboard(user_id), parse_mode="Markdown")
 
+    # ✅ BUTTON CLICK HANDLING — sets pending action
     if text in ["🟢 📱 NUMBER INFO", "🔵 🆔 AADHAAR INFO", "🟣 ✈️ TG TO NUMBER", "🟠 👨‍👩‍👧‍👦 FAMILY INFO",
                 "🚗 VEHICLE INFO", "🪪 PAN INFO", "💳 UPI CHECK", "📱 UPI SCAN"]:
         if not await is_user_joined(update, ctx): return
         if get_user(user_id)[0] <= 0: return await send_no_credit_msg(update, ctx)
 
-        # ✅ Map button -> internal action
         action_map = {
             "🟢 📱 NUMBER INFO": "num",
             "🔵 🆔 AADHAAR INFO": "aadhar",
@@ -430,7 +429,7 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             "💳 UPI CHECK": "upi",
             "📱 UPI SCAN": "num",
         }
-        ctx.user_data['pending_action'] = action_map[text]
+        USER_PENDING[user_id] = action_map[text]
 
         prompts = {
             "🟢 📱 NUMBER INFO": "📱 **Send 10-digit Mobile Number:**\nExample: `9999911111` or `+919999911111`",
@@ -459,60 +458,51 @@ async def handle_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif text == "🟢 ✅ UNBAN USER": return await admin_unban_start(update, ctx)
         elif text == "🟡 📣 BROADCAST": return await admin_broadcast_start(update, ctx)
 
+    # ✅ SIRF TABHI SEARCH KARO JAB USER NE BUTTON CLICK KIYA HO
+    pending = USER_PENDING.get(user_id)
+    if not pending:
+        return  # Bina button dabaye koi number/text bheje to ignore karo
+
     clean_text = text.replace(" ", "").replace("-", "").strip()
     if clean_text.startswith("+91"): clean_text = clean_text[3:]
     elif clean_text.startswith("91") and len(clean_text) == 12: clean_text = clean_text[2:]
 
-    # rate limit check
     if not check_rate_limit(user_id):
         return await update.message.reply_text("⏳ **Rate limit!** Wait 1 minute before next search.", parse_mode="Markdown")
 
-    # ✅ Agar button ka pending action hai to priority usi ko do
-    pending = ctx.user_data.pop('pending_action', None)
+    # Pending action consume karo
+    USER_PENDING.pop(user_id, None)
+
     if pending == "tg":
         if clean_text.isdigit():
-            return await do_search_tg(update, ctx, clean_text)
+            await do_search_tg(update, ctx, clean_text)
         else:
-            return await update.message.reply_text("❌ **Invalid Telegram ID.** Sirf numbers bhejo.", parse_mode="Markdown")
+            await update.message.reply_text("❌ **Invalid Telegram ID.** Sirf digits bhejo.", parse_mode="Markdown")
     elif pending == "num":
         if clean_text.isdigit() and len(clean_text) == 10:
-            return await do_search_num(update, ctx, clean_text)
+            await do_search_num(update, ctx, clean_text)
         else:
-            return await update.message.reply_text("❌ **Invalid Number.** 10-digit mobile bhejo.", parse_mode="Markdown")
+            await update.message.reply_text("❌ **Invalid Number.** 10-digit mobile bhejo.", parse_mode="Markdown")
     elif pending == "aadhar":
         if clean_text.isdigit() and len(clean_text) == 12:
-            return await do_search_aadhar(update, ctx, clean_text)
+            await do_search_aadhar(update, ctx, clean_text)
         else:
-            return await update.message.reply_text("❌ **Invalid Aadhaar.** 12-digit bhejo.", parse_mode="Markdown")
+            await update.message.reply_text("❌ **Invalid Aadhaar.** 12-digit bhejo.", parse_mode="Markdown")
     elif pending == "pan":
         if len(clean_text) == 10:
-            return await do_search_pan(update, ctx, clean_text.upper())
+            await do_search_pan(update, ctx, clean_text.upper())
         else:
-            return await update.message.reply_text("❌ **Invalid PAN.** 10-character bhejo.", parse_mode="Markdown")
+            await update.message.reply_text("❌ **Invalid PAN.** 10-character bhejo.", parse_mode="Markdown")
     elif pending == "vehicle":
         if len(clean_text) >= 6:
-            return await do_search_vehicle(update, ctx, clean_text.upper())
+            await do_search_vehicle(update, ctx, clean_text.upper())
         else:
-            return await update.message.reply_text("❌ **Invalid Vehicle No.**", parse_mode="Markdown")
+            await update.message.reply_text("❌ **Invalid Vehicle No.**", parse_mode="Markdown")
     elif pending == "upi":
         if "@" in text:
-            return await do_search_upi(update, ctx, text.strip())
+            await do_search_upi(update, ctx, text.strip())
         else:
-            return await update.message.reply_text("❌ **Invalid UPI ID.** Example: `name@ybl`", parse_mode="Markdown")
-
-    # Fallback auto detect (jab bina button ke direct type kare)
-    if "@" in text:
-        await do_search_upi(update, ctx, text.strip())
-    elif clean_text.isdigit() and len(clean_text) == 10:
-        await do_search_num(update, ctx, clean_text)
-    elif clean_text.isdigit() and len(clean_text) == 12:
-        await do_search_aadhar(update, ctx, clean_text)
-    elif clean_text.isdigit() and len(clean_text) < 15:
-        await do_search_tg(update, ctx, clean_text)
-    elif len(clean_text) == 10 and clean_text[:5].isalpha() and clean_text[5:9].isdigit():
-        await do_search_pan(update, ctx, clean_text)
-    elif len(clean_text) >= 6 and clean_text[:2].isalpha() and clean_text[2:4].isdigit():
-        await do_search_vehicle(update, ctx, clean_text)
+            await update.message.reply_text("❌ **Invalid UPI ID.** Example: `name@ybl`", parse_mode="Markdown")
 
 # ==================== SEARCH EXECUTORS ====================
 async def do_search_num(update, ctx, num):
@@ -554,26 +544,33 @@ async def do_search_tg(update, ctx, tid):
     res = fetch_tg(tid)
     if not res: return await msg.edit_text("❌ **Data Not Found.**", parse_mode="Markdown")
 
-    out = f"✈️ **TG DATA FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
-    phones = res.get("phone") or res.get("phones") or []
-    if not phones and "data" in res and isinstance(res["data"], list):
-        phones = res["data"]
-    if not phones and "number" in res:
-        phones = [{"number": res.get("number"), "country_code": res.get("country_code", ""), "country": res.get("country", "")}]
+    # Extract numbers from SevenPrime response flexibly
+    out = f"✈️ **TG NUMBER FOUND**\n🆔 **TG ID:** `{tid}`\n\n"
+    found_numbers = []
 
-    if phones:
-        for p in phones[:5]:
-            if isinstance(p, dict):
-                cc = p.get("country_code", "")
-                num = p.get("number", p.get("phone", ""))
-                country = p.get("country", "")
-                out += f"📱 `{cc}{num}`"
-                if country: out += f" ({country})"
-                out += "\n"
-            else:
-                out += f"📱 `{p}`\n"
+    def extract_numbers(obj):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k in ("phone", "number", "mobile", "phone_number", "tg_number") and v:
+                    if isinstance(v, (str, int)) and str(v).strip():
+                        found_numbers.append(str(v).strip())
+                elif isinstance(v, (dict, list)):
+                    extract_numbers(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                if isinstance(item, (str, int)) and str(item).strip().isdigit():
+                    found_numbers.append(str(item).strip())
+                else:
+                    extract_numbers(item)
+
+    extract_numbers(res)
+    found_numbers = list(dict.fromkeys(found_numbers))
+
+    if found_numbers:
+        for n in found_numbers[:5]:
+            out += f"📱 `{n}`\n"
     else:
-        out += f"📄 **Raw Data:**\n`{str(res)[:400]}`\n"
+        out += f"📄 **Raw Response:**\n`{str(res)[:400]}`\n"
 
     out += f"\n💳 **Left:** {get_user(user_id)[0]}\n⏱️ _Auto-deletes in 30s_"
     await msg.edit_text(out, parse_mode="Markdown")
