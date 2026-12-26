@@ -8,10 +8,7 @@ from flask import Flask, request, jsonify
 app = Flask(__name__)
 
 # ==================== CONFIG ====================
-BBACKEND_API_BASE = os.getenv(
-    "BACKEND_API_BASE",
-    "https://num-y28z.onrender.com/search?q="
-)
+BACKEND_API_BASE = "https://num-y28z.onrender.com/search?q="
 ADMIN_SECRET = "ADMIN2024XYZ"
 DB_PATH = "api_resale.db"
 
@@ -61,7 +58,7 @@ def bump_count(api_key):
     conn.commit()
     conn.close()
 
-# ==================== PROXY ROUTE ====================
+# ==================== PROXY SEARCH ====================
 @app.route("/search", methods=["GET"])
 def proxy_search():
     api_key = request.args.get("key") or request.headers.get("X-API-Key")
@@ -78,20 +75,20 @@ def proxy_search():
         return jsonify({"status": False, "error": "Missing q parameter"}), 400
 
     try:
-        backend_resp = requests.get(f"{BACKEND_API_BASE}{query}", timeout=60)
-        data = backend_resp.json()
+        r = requests.get(f"{BACKEND_API_BASE}{query}", timeout=60)
+        if r.status_code != 200:
+            return jsonify({"status": False, "error": f"Backend error {r.status_code}"}), 502
+        data = r.json()
         bump_count(api_key)
-        return jsonify(data), backend_resp.status_code
+        return jsonify(data), 200
     except Exception as e:
         return jsonify({"status": False, "error": f"Backend error: {str(e)}"}), 502
 
-
-# ==================== ADMIN AUTH ====================
+# ==================== ADMIN ====================
 def check_admin():
     secret = request.headers.get("X-Admin-Secret") or request.args.get("secret")
     return secret == ADMIN_SECRET
 
-# ==================== ADMIN ROUTES ====================
 @app.route("/admin/create", methods=["GET", "POST"])
 def create_key():
     if not check_admin():
@@ -125,9 +122,7 @@ def create_key():
 
 @app.route("/admin/extend", methods=["GET", "POST"])
 def extend_key():
-    if not check_admin():
-        return jsonify({"error": "Unauthorized"}), 401
-
+    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
     if request.method == "GET":
         api_key = request.args.get("api_key")
         days = int(request.args.get("days", 30))
@@ -138,9 +133,7 @@ def extend_key():
 
     conn = get_db()
     row = conn.execute("SELECT * FROM api_keys WHERE api_key=?", (api_key,)).fetchone()
-    if not row:
-        conn.close()
-        return jsonify({"error": "Key not found"}), 404
+    if not row: conn.close(); return jsonify({"error": "Key not found"}), 404
 
     current_expiry = datetime.datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
     new_expiry = current_expiry + datetime.timedelta(days=days)
@@ -151,15 +144,12 @@ def extend_key():
 
 @app.route("/admin/disable", methods=["GET", "POST"])
 def disable_key():
-    if not check_admin():
-        return jsonify({"error": "Unauthorized"}), 401
-
+    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
     if request.method == "GET":
         api_key = request.args.get("api_key")
     else:
         data = request.get_json(silent=True) or {}
         api_key = data.get("api_key")
-
     conn = get_db()
     conn.execute("UPDATE api_keys SET is_active=0 WHERE api_key=?", (api_key,))
     conn.commit(); conn.close()
@@ -167,14 +157,12 @@ def disable_key():
 
 @app.route("/admin/list", methods=["GET"])
 def list_keys():
-    if not check_admin():
-        return jsonify({"error": "Unauthorized"}), 401
+    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
     conn = get_db()
     rows = conn.execute("SELECT * FROM api_keys").fetchall()
     conn.close()
     return jsonify({"keys": [dict(r) for r in rows]})
 
-# ==================== HOME CHECK ====================
 @app.route("/", methods=["GET"])
 def home():
     return jsonify({"status": True, "message": "API Proxy is running"})
