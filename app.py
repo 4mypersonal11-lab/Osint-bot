@@ -87,17 +87,24 @@ def proxy_search():
         return jsonify({"status": False, "error": f"Backend error: {str(e)}"}), 502
 
 
-# ==================== ADMIN ROUTES ====================
+# ==================== ADMIN AUTH ====================
 def check_admin():
-    return request.headers.get("X-Admin-Secret") == ADMIN_SECRET
+    secret = request.headers.get("X-Admin-Secret") or request.args.get("secret")
+    return secret == ADMIN_SECRET
 
-@app.route("/admin/create", methods=["POST"])
+# ==================== ADMIN ROUTES ====================
+@app.route("/admin/create", methods=["GET", "POST"])
 def create_key():
-    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
+    if not check_admin():
+        return jsonify({"error": "Unauthorized"}), 401
 
-    data = request.get_json() or {}
-    customer = data.get("customer_name", "Unknown")
-    days = int(data.get("days", 30))
+    if request.method == "GET":
+        customer = request.args.get("customer_name", "Unknown")
+        days = int(request.args.get("days", 30))
+    else:
+        data = request.get_json(silent=True) or {}
+        customer = data.get("customer_name", "Unknown")
+        days = int(data.get("days", 30))
 
     new_key = "NUM-" + secrets.token_hex(8).upper()
     now = datetime.datetime.now()
@@ -117,16 +124,24 @@ def create_key():
         "expires_at": expires.strftime("%Y-%m-%d %H:%M:%S")
     })
 
-@app.route("/admin/extend", methods=["POST"])
+@app.route("/admin/extend", methods=["GET", "POST"])
 def extend_key():
-    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
-    data = request.get_json() or {}
-    api_key = data.get("api_key")
-    days = int(data.get("days", 30))
+    if not check_admin():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if request.method == "GET":
+        api_key = request.args.get("api_key")
+        days = int(request.args.get("days", 30))
+    else:
+        data = request.get_json(silent=True) or {}
+        api_key = data.get("api_key")
+        days = int(data.get("days", 30))
 
     conn = get_db()
     row = conn.execute("SELECT * FROM api_keys WHERE api_key=?", (api_key,)).fetchone()
-    if not row: conn.close(); return jsonify({"error": "Key not found"}), 404
+    if not row:
+        conn.close()
+        return jsonify({"error": "Key not found"}), 404
 
     current_expiry = datetime.datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
     new_expiry = current_expiry + datetime.timedelta(days=days)
@@ -135,11 +150,17 @@ def extend_key():
     conn.commit(); conn.close()
     return jsonify({"status": True, "api_key": api_key, "new_expires_at": new_expiry.strftime("%Y-%m-%d %H:%M:%S")})
 
-@app.route("/admin/disable", methods=["POST"])
+@app.route("/admin/disable", methods=["GET", "POST"])
 def disable_key():
-    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
-    data = request.get_json() or {}
-    api_key = data.get("api_key")
+    if not check_admin():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if request.method == "GET":
+        api_key = request.args.get("api_key")
+    else:
+        data = request.get_json(silent=True) or {}
+        api_key = data.get("api_key")
+
     conn = get_db()
     conn.execute("UPDATE api_keys SET is_active=0 WHERE api_key=?", (api_key,))
     conn.commit(); conn.close()
@@ -147,11 +168,17 @@ def disable_key():
 
 @app.route("/admin/list", methods=["GET"])
 def list_keys():
-    if not check_admin(): return jsonify({"error": "Unauthorized"}), 401
+    if not check_admin():
+        return jsonify({"error": "Unauthorized"}), 401
     conn = get_db()
     rows = conn.execute("SELECT * FROM api_keys").fetchall()
     conn.close()
     return jsonify({"keys": [dict(r) for r in rows]})
+
+# ==================== HOME CHECK ====================
+@app.route("/", methods=["GET"])
+def home():
+    return jsonify({"status": True, "message": "API Proxy is running"})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
